@@ -1,0 +1,1 @@
+{"_comment":"精确选段清单：第4步按 SEGMENTS.md 可用段填写，cn.py segments 据此切割帧序列。字段 id/shot/source/in/dur/range/forbidden/crop/out；变速加 speed，档案素材提高放大上限加 upscaleLimit 并在 note 说明。","fps":30,"segments":[],"size":[1920,1080],"version":1}

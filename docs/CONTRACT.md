@@ -25,9 +25,10 @@
 - `audio/lines.json`：配音行 `[{id,voice,speed,text,asr?}]`（英文缺省音色/语速/语言见 `steps/02-配音.md`「音色与生成」）。
 - `audio/vo/`：`<id>.wav`、`dur.json`、`words.json`（`{lineId:[[word,start,end],...]}`）、`voice-manifest.json`（自签哈希绑定，`cn.py voice` 写）。旧工程缺 manifest 先跑 `cn.py voice`（复用 wav 重跑 ASR）。
 - `assets/`：预处理后的帧序列/图片；`raw/` 原始素材不进技能。params 内素材引用与顶层 asset 同查存在。
+- `SEGMENTS.md`：第 3 步逐支登记扫描图、可用/禁用段、计划用途与裁切限制。`segments.json`：第 4 步精确选段清单 `{version:1,fps,size,segments:[{id,shot,source,in,dur,range?,forbidden?,crop?,out,speed?,upscaleLimit?,note?}]}`；`cn.py segments` 据此切 `frames/<id>/f_*.jpg` 并写 `out/segments-report.json`，validate 核清单与帧数/镜头一致。
 - `custom.js`（可选）：`export function register(registerShot)` 注册定制镜头；选题 kind 只在此注册。未注册 kind 画可见报错面板，不静默黑帧。
 - `index.html` + `main.js`：加载 film.compiled.json 与共享库，暴露 `window.DUR/render/READY/EV/TEXTS`（页面契约）。分段契约 `?t0=&t1=`。
-- `build.sh`：一条命令构建（调用技能 tools/cn.py）；交付另含 `SCRIPT.md`、`TREATMENT.md`、`FACTS.md`、`CREDITS`、`SOURCES.md`。
+- `build.sh`：一条命令构建（调用技能 tools/cn.py）；交付另含 `SCRIPT.md`、`TREATMENT.md`、`FACTS.md`、`CREDITS`、`SOURCES.md`、`SEGMENTS.md`、`segments.json`。
 
 ## 编译与 fail-closed 流程
 
@@ -51,7 +52,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 工具 CLI（tools/cn.py）
 
-子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`（`--pause-threshold/--pause-add` 句间停顿参数）、`storyboard <project>`（先 validate+fonts）、`sample <project>`（流水线中以全长时长作低清全片，见 `steps/05-渲染.md`「工具清单与顺序」）、`render <project>`（含 srt+封面）、`cover <project>`、`srt <project>`、`check <project>`（成片检测口径见 `steps/05-渲染.md`「机器检测与异常复查」）、`flicker <project> [--file 素材]`（素材闪烁预检）、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
+子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`（`--pause-threshold/--pause-add` 句间停顿参数）、`contact <project> <候选...>`（一帧拼图初筛）、`scan <project> <视频...>`（等间隔时间扫描图）、`segments <project> [--only id...]`（按清单切帧序列）、`storyboard <project>`（先 validate+fonts）、`sample <project>`（流水线中以全长时长作低清全片，见 `steps/05-渲染.md`「工具清单与顺序」）、`render <project>`（含 srt+封面）、`cover <project>`、`srt <project>`、`check <project>`（成片检测口径见 `steps/05-渲染.md`「机器检测与异常复查」）、`flicker <project> [--file 素材]`（素材闪烁预检）、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
 - 产物不覆盖已有成片：带版本后缀；失败非零退出并说明哪一步。
 - 自检报告写 `<project>/out/check-report.json` 与 `.md`（含 frames_checked/black_frames/black_declared_count/flicker/luma_spikes 字段）；闪烁预检报告 `out/flicker-report.json`。
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。

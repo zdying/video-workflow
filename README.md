@@ -21,6 +21,8 @@ python3 tools/cn.py new ~/workspace/<film-name>
 # 4. 常用命令（关口与顺序见 SKILL.md 和对应 steps/ 文档）
 python3 tools/cn.py voice <project>
 python3 tools/cn.py contact <project> <候选图/视频...>
+python3 tools/cn.py scan <project> raw/<入选视频...>
+python3 tools/cn.py segments <project>
 python3 tools/cn.py fonts <project>
 python3 tools/cn.py validate <project>
 python3 tools/cn.py storyboard <project>

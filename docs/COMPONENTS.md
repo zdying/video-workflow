@@ -62,6 +62,6 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 ## 工具实现要点
 
 - 配音：`core/tts/tts.py` 英文缺省音色/语速/语言见 `steps/02-配音.md`「音色与生成」，`lang` 未写按音色前缀推导（bm_/bf_→en-gb、am_/af_→en-us）；中文 `core/tts/tts_zh.py`。`cn.py voice` 生成 wav+dur.json 后自动 ASR（Whisper base.en，首次下载约 145MB）产词级时码并写 manifest 哈希绑定；已有配音复用只跑转写，`--force` 同音色重生成，`--no-asr` 禁用报错；误读报错停下，改拼写或加 `asr` 字段重跑。句间停顿参数与平移口径见 `steps/02-配音.md`「停顿与时码」。
-- 自检与计时：`cn.py check` 口径见 `steps/05-渲染.md`「机器检测与异常复查」，`flicker` 素材预检见 `steps/03-素材.md`「预筛、下载与登记」；子命令自动记时到工程 `out/timing-log.jsonl`。
+- 自检与计时：`cn.py check` 口径见 `steps/05-渲染.md`「机器检测与异常复查」，`flicker` 素材预检见 `steps/03-素材.md`「预筛、下载与选段」；子命令自动记时到工程 `out/timing-log.jsonl`。
 - 配乐依赖：`sh scripts/setup.sh deps music` 只装配乐 Python 依赖；采样库可选包默认不下载，确认后下载存 `core/audio/instruments/`；sampler 按乐器名渲染（kick/hihat/electric_bass/marimba/cellos/violins/piano/timpani 等）。声音规则见 `steps/04-定调与分镜.md`「声音设计」。
 - 字体子集离线下载失败时 `cn.py fonts` 明确报错非零退出，`cn.py all` 在此停下不回退系统字体；已有子集覆盖全部文本时离线直接通过。

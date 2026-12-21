@@ -697,3 +697,85 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
                               .read_text(encoding="utf-8").strip().splitlines()[-1])
             self.assertEqual((rec2["command"], rec2["status"], rec2["exit_code"]),
                              ("check", "failed", 1))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "需要 ffmpeg/ffprobe")
+class TestMaterialSegments(unittest.TestCase):
+    """素材选段：contact 初筛上限、scan 时间扫描、segments 精确切割与硬校验。"""
+
+    def _project(self, td):
+        proj = Path(td)
+        (proj / "raw").mkdir(parents=True)
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", "testsrc2=size=1280x720:rate=30:duration=6",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(proj / "raw/source.mp4")],
+            check=True, timeout=TIMEOUT)
+        return proj
+
+    def _manifest(self, proj, segments):
+        (proj / "segments.json").write_text(json.dumps(
+            {"version": 1, "fps": 30, "size": [1920, 1080], "segments": segments}),
+            encoding="utf-8")
+
+    def test_scan_and_segments_cut_exact_frames(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._project(td)
+            r = run_cn("scan", proj, "raw/source.mp4", "--frames", "6")
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            sheet = proj / "out/scans/source-scan.jpg"
+            self.assertTrue(sheet.exists())
+            meta = cn.probe_media(sheet, "test")
+            self.assertEqual((meta["width"], meta["height"]), (1920, 540))
+
+            self._manifest(proj, [{
+                "id": "s01", "shot": "S01", "source": "raw/source.mp4",
+                "in": 1, "dur": 2, "range": [0.5, 4], "forbidden": [[4, 6]],
+                "crop": [1280, 720, 0, 0], "out": "frames/s01",
+            }])
+            r = run_cn("segments", proj)
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            frames = sorted((proj / "frames/s01").glob("f_*.jpg"))
+            self.assertEqual(len(frames), 60)
+            first = cn.probe_media(frames[0], "test")
+            self.assertEqual((first["width"], first["height"]), (1920, 1080))
+            report = json.loads((proj / "out/segments-report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["segments"][0]["frames"], 60)
+            self.assertEqual(report["segments"][0]["upscale"], 1.5)
+
+    def test_segments_reject_forbidden_upscale_overlap_and_overuse(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._project(td)
+            base = {"id": "s01", "source": "raw/source.mp4", "in": 1, "dur": 2,
+                    "out": "frames/s01"}
+            cases = [
+                ([dict(base, forbidden=[[2.5, 4]])], "禁用段"),
+                ([dict(base, crop=[1024, 576, 0, 0])], "放大"),
+                ([base, dict(base, id="s02", **{"in": 2}, out="frames/s02")], "时间重叠"),
+                ([dict(base, id=f"s{i:02d}", **{"in": i * 1.2}, dur=1,
+                       out=f"frames/s{i:02d}") for i in range(4)], "超过上限 3"),
+            ]
+            for segments, needle in cases:
+                self._manifest(proj, segments)
+                with self.assertRaises(cn.StepError) as cm:
+                    cn.load_segments_manifest(proj, require_nonempty=True)
+                self.assertIn(needle, str(cm.exception))
+
+    def test_contact_over_twenty_fails_before_reading_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            r = run_cn("contact", proj, *[f"raw/{i}.mp4" for i in range(21)])
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("上限 20", r.stdout + r.stderr)
+
+    def test_validate_manifest_check_requires_cut_frames(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._project(td)
+            self._manifest(proj, [{
+                "id": "s01", "shot": "S01", "source": "raw/source.mp4",
+                "in": 1, "dur": 2, "out": "frames/s01",
+            }])
+            film = {"shots": [{"id": "S01", "a": 0, "b": 2,
+                               "params": {"frames": 60}}]}
+            errors = cn.check_segments_manifest(proj, film)
+            self.assertTrue(any("实际 0 帧" in e for e in errors), errors)

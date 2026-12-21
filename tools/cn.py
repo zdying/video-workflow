@@ -18,6 +18,9 @@
   check <project>      逐秒帧/逐帧纯黑/闪烁/静默/响度/时长检测；有 issues 非零退出
   flicker <project>    素材帧间亮度跳变（闪烁）检测；--file 指定素材，
                        未指定时扫镜头表引用的视频素材；检出非零退出
+  contact <project>    候选素材一帧拼图初筛（每张最多 20 件）
+  scan <project>       入选视频等间隔时间扫描图（带源时间标记，供 AI 选段）
+  segments <project>   按 segments.json 精确入点/时长/裁切切割帧序列
   all <project>        fonts → voice → validate → storyboard → render → check
                        （任一步失败非零退出，不报「全部完成」）
 
@@ -41,7 +44,7 @@ all/storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。
           WORKERS 渲染并行数（默认 1，本机实测 2+ 会丢素材帧；强机可调高）。
 失败时非零退出并说明哪一步失败。
 """
-import argparse, contextlib, copy, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, contextlib, copy, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
 import urllib.parse, urllib.request, wave
 from pathlib import Path
 
@@ -524,6 +527,7 @@ def cmd_validate(proj, film=None):
             errors.insert(0, bridge["compileError"])
         errors.extend(bridge.get("timingErrors", []))
         errors.extend(check_assets_exist(proj, film))
+        errors.extend(check_segments_manifest(proj, film))
         warnings = list(result.get("warnings", []))
         compiled_caps = bridge.get("compiledCaptions")
         for cap in compiled_caps or []:
@@ -1172,7 +1176,7 @@ def find_font():
     return None
 
 
-def tile_images(images, dest, cols, step, labels=None, cell_w=480):
+def tile_images(images, dest, cols, step, labels=None, cell_w=480, label_pos="top"):
     """ffmpeg 拼图；labels 与 images 等长时在每格左上角标注。"""
     if not images:
         raise StepError(step, "没有可拼的帧")
@@ -1195,7 +1199,8 @@ def tile_images(images, dest, cols, step, labels=None, cell_w=480):
         f = f"[{i}:v]scale={cell_w}:{cell_h}"
         if labels and font:
             txt = labels[i].replace("\\", "").replace(":", "\\:").replace("'", "")
-            f += (f",drawtext=fontfile='{font}':text='{txt}':x=w-text_w-8:y=8:fontsize=22:"
+            pos = "x=8:y=h-text_h-8" if label_pos == "bottom" else "x=w-text_w-8:y=8"
+            f += (f",drawtext=fontfile='{font}':text='{txt}':{pos}:fontsize=22:"
                   f"fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=6")
         filters.append(f + f"[v{i}]")
     total = rows * cols
@@ -1635,6 +1640,10 @@ def cmd_contact(proj, files, out=None, cols=4):
     每格标编号与源分辨率，一次验收不逐个读碎图。"""
     if not files:
         raise StepError("contact", "没有候选文件（用法: cn.py contact <工程> <候选图/视频...> [--out 图] [--cols 4]）")
+    if len(files) > 20:
+        raise StepError("contact", f"候选 {len(files)} 件超过单张拼图上限 20：先用元数据预筛或拆成多张，避免缩得看不清")
+    if not isinstance(cols, int) or not (1 <= cols <= 6):
+        raise StepError("contact", "--cols 须为 1–6 的整数")
     dest = Path(out).expanduser() if out else proj / "out" / "contact-sheet.jpg"
     if not dest.is_absolute():
         dest = proj / dest
@@ -1669,6 +1678,396 @@ def cmd_contact(proj, files, out=None, cols=4):
     return dest
 
 
+# ---------------------------------------------------------------- 素材选段
+SEGMENTS_NAME = "segments.json"
+
+
+def probe_media(path, step):
+    """ffprobe 读视频宽高与时长；读不出即硬报错，不猜。"""
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height,duration,avg_frame_rate",
+         "-show_entries", "format=duration", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=30)
+    try:
+        data = json.loads(r.stdout or "{}")
+        stream = (data.get("streams") or [{}])[0]
+        width, height = int(stream["width"]), int(stream["height"])
+        duration = float(stream.get("duration") or data.get("format", {}).get("duration"))
+    except Exception:
+        raise StepError(step, f"读不出视频尺寸/时长: {path}")
+    if width <= 0 or height <= 0 or not math.isfinite(duration) or duration <= 0:
+        raise StepError(step, f"视频尺寸/时长非法: {path} ({width}x{height}, {duration}s)")
+    return {"width": width, "height": height, "duration": duration,
+            "avg_frame_rate": stream.get("avg_frame_rate")}
+
+
+def resolve_input_path(proj, value, step):
+    src = Path(value).expanduser()
+    if not src.is_absolute():
+        src = (Path.cwd() / src) if (Path.cwd() / src).exists() else proj / src
+    src = src.resolve()
+    if not src.exists():
+        raise StepError(step, f"素材不存在: {value}")
+    return src
+
+
+def cmd_scan(proj, files, out_dir=None, frames=None, cols=4):
+    """入选视频时间扫描图：等间隔抽帧并标源时间，供 AI 判断可用/禁用段。
+
+    默认帧数随片长自适应（约每 5 秒一帧，12–24 帧）；每格 480px 宽。
+    AI 只读扫描图，不逐帧读源视频。输出 out/scans/<素材名>-scan.jpg。
+    """
+    if not files:
+        raise StepError("scan", "没有入选视频（用法: cn.py scan <工程> <视频...> [--frames 12] [--cols 4]）")
+    if not isinstance(cols, int) or not (1 <= cols <= 6):
+        raise StepError("scan", "--cols 须为 1–6 的整数")
+    if frames is not None and (not isinstance(frames, int) or not (4 <= frames <= 36)):
+        raise StepError("scan", "--frames 须为 4–36 的整数")
+    dest_dir = Path(out_dir).expanduser() if out_dir else proj / "out" / "scans"
+    if not dest_dir.is_absolute():
+        dest_dir = proj / dest_dir
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    outputs, used_names = [], set()
+    for value in files:
+        src = resolve_input_path(proj, value, "scan")
+        meta = probe_media(src, "scan")
+        dur = meta["duration"]
+        count = frames or min(24, max(12, math.ceil(dur / 5)))
+        times = [(i + 0.5) * dur / count for i in range(count)]
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "-", src.stem).strip("-") or "source"
+        name, suffix = f"{stem}-scan.jpg", 2
+        while name in used_names:
+            name = f"{stem}-{suffix}-scan.jpg"; suffix += 1
+        used_names.add(name)
+        dest = dest_dir / name
+        with tempfile.TemporaryDirectory(prefix="cn-scan-") as td:
+            imgs, labels = [], []
+            for i, t in enumerate(times):
+                frame = Path(td) / f"scan-{i:03d}.jpg"
+                run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t:.3f}",
+                     "-i", src, "-frames:v", "1", "-vf", "scale=960:-2",
+                     "-q:v", "3", frame], "scan")
+                if not frame.exists() or frame.stat().st_size == 0:
+                    raise StepError("scan", f"{src.name} 在 {t:.1f}s 抽不到帧")
+                imgs.append(frame)
+                labels.append(f"t={t:.1f}s {meta['width']}x{meta['height']}")
+            tile_images(imgs, dest, cols=cols, step="scan", labels=labels,
+                        cell_w=480, label_pos="bottom")
+        outputs.append(dest)
+        log("scan", f"{src.name}: {dur:.1f}s，{count} 帧（约每 {dur / count:.1f}s 一帧）→ {dest}")
+    return outputs
+
+
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _range_pair(value, label, step):
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or not all(_is_number(v) for v in value) or value[0] < 0 or value[1] <= value[0]):
+        raise StepError(step, f"{label} 须为 [起秒, 止秒] 且 0≤起<止，实际 {value!r}")
+    return [float(value[0]), float(value[1])]
+
+
+def load_segments_manifest(proj, manifest=None, step="segments", require_nonempty=False):
+    """读并全量校验 segments.json；返回规范化清单。
+
+    每段必填 id/source/in/dur；可选 shot/range/forbidden/crop/out/speed/
+    upscaleLimit/note。source 与 out 必须是工程内相对路径，out 必须在
+    frames/ 下。机器只校验清单自洽与硬上限，不替 AI 判断画面内容。
+    """
+    path = Path(manifest).expanduser() if manifest else proj / SEGMENTS_NAME
+    if not path.is_absolute():
+        path = proj / path
+    if not path.exists():
+        if require_nonempty:
+            raise StepError(step, f"找不到选段清单 {path}（先写 segments.json 再切割）")
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as ex:
+        raise StepError(step, f"{path.name} 不是合法 JSON: {ex}")
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise StepError(step, f"{path.name} 须为 version:1 的对象")
+    fps = data.get("fps", 30)
+    size = data.get("size", [1920, 1080])
+    if not isinstance(fps, int) or not (1 <= fps <= 60):
+        raise StepError(step, f"{path.name} fps 须为 1–60 整数，实际 {fps!r}")
+    if (not isinstance(size, (list, tuple)) or len(size) != 2
+            or not all(isinstance(v, int) and v > 0 and v % 2 == 0 for v in size)):
+        raise StepError(step, f"{path.name} size 须为 [偶数宽, 偶数高]，实际 {size!r}")
+    raw_segments = data.get("segments")
+    if not isinstance(raw_segments, list):
+        raise StepError(step, f"{path.name} segments 必须是数组")
+    if require_nonempty and not raw_segments:
+        raise StepError(step, f"{path.name} segments 为空，没有可切割的选段")
+
+    proj_resolved = proj.resolve()
+    normalized, seen_ids, seen_outs = [], set(), set()
+    by_source = {}
+    probe_cache = {}
+    for idx, raw in enumerate(raw_segments):
+        label = f"segments[{idx}]"
+        if not isinstance(raw, dict):
+            raise StepError(step, f"{label} 必须是对象")
+        seg_id = str(raw.get("id") or "").strip()
+        if not seg_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", seg_id):
+            raise StepError(step, f"{label}.id 非法: {raw.get('id')!r}（用字母/数字/._-）")
+        if seg_id in seen_ids:
+            raise StepError(step, f"选段 id 重复: {seg_id}")
+        seen_ids.add(seg_id)
+        label = f"选段 {seg_id}"
+
+        source_rel = str(raw.get("source") or "").strip()
+        if not source_rel or Path(source_rel).is_absolute():
+            raise StepError(step, f"{label}.source 必须是工程内相对路径，实际 {source_rel!r}")
+        source = (proj / source_rel).resolve()
+        if proj_resolved not in source.parents or not source.is_file():
+            raise StepError(step, f"{label}.source 不存在或不在工程内: {source_rel}")
+        if source not in probe_cache:
+            probe_cache[source] = probe_media(source, step)
+        meta = probe_cache[source]
+
+        in_s, dur_s = raw.get("in"), raw.get("dur")
+        speed = raw.get("speed", 1)
+        if not _is_number(in_s) or in_s < 0:
+            raise StepError(step, f"{label}.in 须为 ≥0 秒数，实际 {in_s!r}")
+        if not _is_number(dur_s) or dur_s <= 0:
+            raise StepError(step, f"{label}.dur 须为 >0 秒数，实际 {dur_s!r}")
+        if not _is_number(speed) or not (0.25 <= speed <= 4):
+            raise StepError(step, f"{label}.speed 须在 0.25–4，实际 {speed!r}")
+        in_s, dur_s, speed = float(in_s), float(dur_s), float(speed)
+        source_end = in_s + dur_s * speed
+        if source_end > meta["duration"] + 0.05:
+            raise StepError(
+                step,
+                f"{label} 超出源素材：in {in_s:.2f}s + dur {dur_s:.2f}s×speed {speed:g} "
+                f"= {source_end:.2f}s > 源时长 {meta['duration']:.2f}s")
+
+        approved = None
+        if raw.get("range") is not None:
+            approved = _range_pair(raw["range"], f"{label}.range", step)
+            if in_s < approved[0] - 1e-6 or source_end > approved[1] + 1e-6:
+                raise StepError(
+                    step,
+                    f"{label} 精确段 {in_s:.2f}–{source_end:.2f}s 不在批准可用段 "
+                    f"{approved[0]:.2f}–{approved[1]:.2f}s 内；改切点或先更新 SEGMENTS.md/range 并说明")
+        forbidden = []
+        for j, item in enumerate(raw.get("forbidden") or []):
+            pair = _range_pair(item, f"{label}.forbidden[{j}]", step)
+            forbidden.append(pair)
+            if in_s < pair[1] - 1e-6 and source_end > pair[0] + 1e-6:
+                raise StepError(
+                    step,
+                    f"{label} 精确段 {in_s:.2f}–{source_end:.2f}s 与禁用段 "
+                    f"{pair[0]:.2f}–{pair[1]:.2f}s 重叠")
+
+        crop = raw.get("crop")
+        if crop is None:
+            crop = [meta["width"], meta["height"], 0, 0]
+        if (not isinstance(crop, (list, tuple)) or len(crop) != 4
+                or not all(isinstance(v, int) and v >= 0 for v in crop)
+                or crop[0] <= 0 or crop[1] <= 0):
+            raise StepError(step, f"{label}.crop 须为 [宽,高,x,y] 非负整数，实际 {crop!r}")
+        crop = [int(v) for v in crop]
+        if crop[2] + crop[0] > meta["width"] or crop[3] + crop[1] > meta["height"]:
+            raise StepError(
+                step,
+                f"{label}.crop {crop} 超出源画面 {meta['width']}x{meta['height']}")
+        target_aspect = size[0] / size[1]
+        crop_aspect = crop[0] / crop[1]
+        if abs(crop_aspect / target_aspect - 1) > 0.01:
+            raise StepError(
+                step,
+                f"{label}.crop 宽高比 {crop_aspect:.3f} 与目标 {target_aspect:.3f} 不符；"
+                "先定 16:9 裁切框，不许拉伸变形")
+        upscale_limit = raw.get("upscaleLimit", 1.5)
+        if not _is_number(upscale_limit) or not (1 <= upscale_limit <= 2.5):
+            raise StepError(step, f"{label}.upscaleLimit 须在 1–2.5，实际 {upscale_limit!r}")
+        upscale = max(size[0] / crop[0], size[1] / crop[1])
+        if upscale > float(upscale_limit) + 1e-6:
+            raise StepError(
+                step,
+                f"{label} 放大 {upscale:.2f}× 超过上限 {float(upscale_limit):.2f}×"
+                f"（crop {crop[0]}x{crop[1]} → {size[0]}x{size[1]}）")
+
+        out_rel = str(raw.get("out") or f"frames/{seg_id}").strip().strip("/")
+        out_parts = Path(out_rel).parts
+        if (Path(out_rel).is_absolute() or ".." in out_parts or len(out_parts) < 2
+                or out_parts[0] != "frames"):
+            raise StepError(step, f"{label}.out 必须是 frames/ 下的相对目录，实际 {out_rel!r}")
+        if out_rel in seen_outs:
+            raise StepError(step, f"选段 out 重复: {out_rel}")
+        seen_outs.add(out_rel)
+
+        seg = {
+            "id": seg_id,
+            "shot": str(raw.get("shot") or seg_id),
+            "source": source_rel,
+            "source_path": source,
+            "source_meta": meta,
+            "in": in_s,
+            "dur": dur_s,
+            "speed": speed,
+            "source_end": source_end,
+            "range": approved,
+            "forbidden": forbidden,
+            "crop": crop,
+            "out": out_rel,
+            "upscale": upscale,
+            "upscale_limit": float(upscale_limit),
+            "expected_frames": int(round(dur_s * fps)),
+            "note": str(raw.get("note") or ""),
+        }
+        normalized.append(seg)
+        by_source.setdefault(source_rel, []).append(seg)
+
+    for source_rel, segs in by_source.items():
+        if len(segs) > 3:
+            raise StepError(step, f"同一素材源 {source_rel} 使用 {len(segs)} 处，超过上限 3 处")
+        ordered = sorted(segs, key=lambda s: s["in"])
+        for prev, cur in zip(ordered, ordered[1:]):
+            if cur["in"] < prev["source_end"] - 1e-6:
+                raise StepError(
+                    step,
+                    f"同一素材源 {source_rel} 的选段 {prev['id']} 与 {cur['id']} 时间重叠；"
+                    "同源每次必须用不同时间段")
+    return {"path": path, "fps": fps, "size": [int(size[0]), int(size[1])],
+            "segments": normalized}
+
+
+def check_segments_manifest(proj, film=None):
+    """validate 用：segments.json 非空时核清单、帧数与镜头时长/帧数一致。"""
+    if not (proj / SEGMENTS_NAME).exists():
+        return []
+    try:
+        manifest = load_segments_manifest(proj, step="validate")
+    except StepError as ex:
+        return [str(ex)]
+    if not manifest or not manifest["segments"]:
+        return []
+    errors = []
+    shots = {s.get("id"): s for s in (film or {}).get("shots", []) or []}
+    for seg in manifest["segments"]:
+        out_dir = proj / seg["out"]
+        frames = sorted(out_dir.glob("f_*.jpg")) if out_dir.exists() else []
+        if len(frames) != seg["expected_frames"]:
+            errors.append(
+                f"选段 {seg['id']} 帧序列 {seg['out']} 应有 {seg['expected_frames']} 帧，"
+                f"实际 {len(frames)} 帧（先跑 cn.py segments）")
+        if film is not None and seg["shot"]:
+            shot = shots.get(seg["shot"])
+            if shot is None:
+                errors.append(f"选段 {seg['id']} 指向不存在的镜头 {seg['shot']}")
+                continue
+            a, b = shot.get("a"), shot.get("b")
+            if _is_number(a) and _is_number(b) and abs((b - a) - seg["dur"]) > 0.04:
+                errors.append(
+                    f"选段 {seg['id']} dur {seg['dur']:.2f}s 与镜头 {seg['shot']} "
+                    f"时长 {b - a:.2f}s 不一致")
+            params = shot.get("params") or {}
+            if params.get("frames") is not None and params["frames"] != seg["expected_frames"]:
+                errors.append(
+                    f"选段 {seg['id']} 应有 {seg['expected_frames']} 帧，"
+                    f"镜头 {seg['shot']} params.frames={params['frames']}")
+    return errors
+
+
+def cmd_segments(proj, manifest=None, only=None):
+    """按 segments.json 切割帧序列；全清单先校验，再抽帧、验帧数后替换。"""
+    data = load_segments_manifest(proj, manifest=manifest, step="segments",
+                                  require_nonempty=True)
+    fps, size = data["fps"], data["size"]
+    selected = data["segments"]
+    if only:
+        wanted = set(only)
+        unknown = wanted - {s["id"] for s in selected}
+        if unknown:
+            raise StepError("segments", f"--only 含未知选段: {sorted(unknown)}")
+        selected = [s for s in selected if s["id"] in wanted]
+
+    out_root = proj / "out"
+    out_root.mkdir(parents=True, exist_ok=True)
+    tmp_root = Path(tempfile.mkdtemp(prefix=".segments-", dir=out_root))
+    prepared = []
+    try:
+        for seg in selected:
+            tmp_out = tmp_root / seg["id"]
+            tmp_out.mkdir(parents=True)
+            crop = seg["crop"]
+            filters = []
+            if crop != [seg["source_meta"]["width"], seg["source_meta"]["height"], 0, 0]:
+                filters.append(f"crop={crop[0]}:{crop[1]}:{crop[2]}:{crop[3]}")
+            source_dur = seg["dur"] * seg["speed"]
+            filters += [
+                f"trim=duration={source_dur:.6f}",
+                f"setpts=(PTS-STARTPTS)/{seg['speed']:.6f}",
+                f"fps={fps}",
+                f"scale={size[0]}:{size[1]}:flags=lanczos",
+                "unsharp=5:5:0.45",
+            ]
+            run(["ffmpeg", "-y", "-loglevel", "error",
+                 "-ss", f"{seg['in']:.3f}", "-i", seg["source_path"],
+                 "-vf", ",".join(filters), "-frames:v", str(seg["expected_frames"]),
+                 "-q:v", "3", tmp_out / "f_%03d.jpg"], "segments")
+            frames = sorted(tmp_out.glob("f_*.jpg"))
+            if len(frames) != seg["expected_frames"]:
+                raise StepError(
+                    "segments",
+                    f"选段 {seg['id']} 应切 {seg['expected_frames']} 帧，实际 {len(frames)} 帧；"
+                    "未替换旧帧序列")
+            first = probe_media(frames[0], "segments")
+            if (first["width"], first["height"]) != tuple(size):
+                raise StepError(
+                    "segments",
+                    f"选段 {seg['id']} 首帧尺寸 {first['width']}x{first['height']}，"
+                    f"应为 {size[0]}x{size[1]}；未替换旧帧序列")
+            prepared.append((seg, tmp_out))
+
+        backups = []
+        try:
+            for seg, tmp_out in prepared:
+                dest = proj / seg["out"]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                backup = None
+                if dest.exists():
+                    backup = tmp_root / f"backup-{seg['id']}"
+                    dest.replace(backup)
+                backups.append((dest, backup))
+                tmp_out.replace(dest)
+        except Exception:
+            for dest, backup in reversed(backups):
+                if dest.exists():
+                    shutil.rmtree(dest)
+                if backup is not None and backup.exists():
+                    backup.replace(dest)
+            raise
+
+        report = {
+            "manifest": str(data["path"].relative_to(proj.resolve()))
+            if data["path"].resolve().is_relative_to(proj.resolve()) else str(data["path"]),
+            "manifestSha256": sha256_file(data["path"]),
+            "fps": fps,
+            "size": size,
+            "segments": [{
+                "id": s["id"], "shot": s["shot"], "source": s["source"],
+                "in": s["in"], "dur": s["dur"], "speed": s["speed"],
+                "sourceEnd": round(s["source_end"], 3), "crop": s["crop"],
+                "out": s["out"], "frames": s["expected_frames"],
+                "upscale": round(s["upscale"], 3), "note": s["note"],
+            } for s, _ in prepared],
+        }
+        atomic_write_json(out_root / "segments-report.json", report)
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+    for seg, _ in prepared:
+        log("segments",
+            f"{seg['id']}: {seg['source']} {seg['in']:.2f}–{seg['source_end']:.2f}s "
+            f"→ {seg['out']}（{seg['expected_frames']} 帧，放大 {seg['upscale']:.2f}×）")
+    return prepared
+
+
 # ---------------------------------------------------------------- all / main
 def cmd_all(proj):
     film = load_film(proj)
@@ -1688,7 +2087,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="cn.py", description="caption-news 一条命令 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("new", "validate", "fonts", "voice", "storyboard", "sample",
-                 "render", "cover", "srt", "check", "flicker", "contact", "all"):
+                 "render", "cover", "srt", "check", "flicker", "contact", "scan", "segments", "all"):
         p = sub.add_parser(name)
         p.add_argument("project")
         if name in ("fonts", "voice"):
@@ -1717,6 +2116,15 @@ def main(argv=None):
             p.add_argument("files", nargs="*", help="候选图片/视频路径")
             p.add_argument("--out", default=None)
             p.add_argument("--cols", type=int, default=4)
+        if name == "scan":
+            p.add_argument("files", nargs="*", help="入选视频路径")
+            p.add_argument("--out-dir", default=None)
+            p.add_argument("--frames", type=int, default=None,
+                           help="每支抽帧数（默认按时长约每 5 秒一帧，12–24）")
+            p.add_argument("--cols", type=int, default=4)
+        if name == "segments":
+            p.add_argument("--manifest", default=None, help="选段清单（默认工程 segments.json）")
+            p.add_argument("--only", nargs="*", default=None, help="只重切指定选段 id")
     args = ap.parse_args(argv)
     # 计时标准化：所有子命令自动记时落 out/timing-log.jsonl，退出码不变。
     started_wall = datetime.datetime.now().astimezone()
@@ -1749,6 +2157,11 @@ def main(argv=None):
             elif args.cmd == "check": cmd_check(proj, args.file, expect_dur=args.expect_dur)
             elif args.cmd == "flicker": cmd_flicker(proj, file=args.file)
             elif args.cmd == "contact": cmd_contact(proj, args.files, out=args.out, cols=args.cols)
+            elif args.cmd == "scan":
+                cmd_scan(proj, args.files, out_dir=args.out_dir,
+                         frames=args.frames, cols=args.cols)
+            elif args.cmd == "segments":
+                cmd_segments(proj, manifest=args.manifest, only=args.only)
             elif args.cmd == "all": cmd_all(proj)
     except StepError as e:
         print(f"失败 [{e.step}]: {e}", file=sys.stderr)
