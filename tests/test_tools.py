@@ -639,6 +639,28 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
                        dur=2.0)
             self.assertEqual(cn.detect_flicker(cn.frame_luma_series(td / "cut.mp4")), [])
 
+    def test_luma_spike_strong_flash_caught_normal_cut_not(self):
+        def frames(ys):
+            return [{"frame": i, "t": i / 30, "yavg": float(y), "ymax": 255.0}
+                    for i, y in enumerate(ys)]
+        # 旧式强白闪：暗场 19 -> 133 -> 39，单帧跳变后迅速回落基线，须拦
+        strong = frames([19] * 10 + [133, 39, 30] + [30] * 10)
+        events = cn.detect_luma_spikes(strong)
+        self.assertEqual(len(events), 1, events)
+        self.assertGreaterEqual(events[0]["jump"], cn.LUMA_SPIKE_MIN_JUMP)
+        # 设计白闪（不透明度 ≤0.30）：暗场跳变约 ≤65，不触发尖峰阈值
+        designed = frames([19] * 10 + [80, 45, 30] + [30] * 10)
+        self.assertEqual(cn.detect_luma_spikes(designed), [])
+        # 正常切镜：暗 -> 亮持续变化不回基线，跳变再大不误报
+        cut = frames([19] * 10 + [180] * 15)
+        self.assertEqual(cn.detect_luma_spikes(cut), [])
+        # 亮 -> 暗持续切镜同样不误报
+        cut_down = frames([200] * 10 + [25] * 15)
+        self.assertEqual(cn.detect_luma_spikes(cut_down), [])
+        # 有意强闪声明 flickerAllow 放行
+        allow = [{"a": 0.3, "b": 0.5, "reason": "有意闪电"}]
+        self.assertEqual(cn.detect_luma_spikes(strong, allow=allow), [])
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
     def test_check_one_black_frame_nonzero_and_report_fields(self):
         with tempfile.TemporaryDirectory() as td:

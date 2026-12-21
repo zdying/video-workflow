@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createEngine, CAPTION_PARAMS, VISUAL_PARAMS, LOOKS, TRANSITIONS } from '../lib/caption-news.js';
+import { createEngine, CAPTION_PARAMS, VISUAL_PARAMS, LOOKS, TRANSITIONS, FLASH_PARAMS } from '../lib/caption-news.js';
 
 function mockCanvas() {
   const calls = [];
@@ -296,4 +296,22 @@ test('clause-only 字幕进引擎抛错（不静默丢弃）；编译后字幕�
   engine.render(2);
   assert.ok(textsOf(calls).some(s => s.includes('结论')), '字幕应上屏');
   assert.ok(engine.events().every(e => e.type !== 'whoosh'), '拟音表无 whoosh');
+});
+
+test('白闪强度上限锁定：不透明度 ≤0.30，转场帧不整幅纯白', () => {
+  assert.equal(FLASH_PARAMS.alphaMax, 0.30, '白闪不透明度上限规范值');
+  const { engine, calls } = engineFor([{ id: 's', a: 0, b: 4, type: 'ledger',
+    params: { rows: [], transition: 'flash' } }]);
+  // 转场白闪 dur=0.07：切点后逐帧取白色覆盖 alpha，任一帧不得超上限
+  const alphas = [];
+  for (const t of [0.001, 1 / 30, 2 / 30, 0.06]) {
+    calls.length = 0; engine.render(t);
+    for (const st of stylesOf(calls)) {
+      const m = /^rgba\(255,255,255,([\d.]+)\)$/.exec(st);
+      if (m) alphas.push(Number(m[1]));
+    }
+  }
+  assert.ok(alphas.length > 0, '转场白闪应实际绘制白色覆盖');
+  assert.ok(Math.max(...alphas) <= FLASH_PARAMS.alphaMax + 1e-9,
+    `白闪 alpha ${Math.max(...alphas)} 不得超过上限 ${FLASH_PARAMS.alphaMax}`);
 });

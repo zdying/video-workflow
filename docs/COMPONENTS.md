@@ -41,7 +41,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **文件（fail-closed）**：必须给真实页面图 `asset`（PDF 220dpi 渲染）与高亮 bbox `marks:[{x,y,w,h,at,dur}]`（pdftotext -bbox 坐标换算，0–1 相对页面或页面 px）；缺资产或缺 bbox 直接抛错，**不造程序化假文件**。白纸深桌、±1–2° 倾斜、软阴影；荧光高亮 multiply 扫过（不遮字）+ 下划线；读出的数字在页旁重排大黄块。
 - **照片/实拍**：统一调色 + 6% 暖（ledger 无冷调叠层；aurora-night 才加深蓝青罩 + 暗角 + 颗粒）+ 渐变遮罩。照片默认慢推 1→1.028（aurora-night 1.03→1.11），`params.zoom/pan/focus/push:false/grade` 可调。
 - **钩子**：字阶分明（kicker 小字 + 黄块大数字 + 单位/主题词），整行等比适配不裁切。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
-- **定格**：白闪、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
+- **定格**：白闪（不透明度上限 0.30，`FLASH_PARAMS`；转折/数据卡白闪同上限）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
 - **角标**：三段式（频道名黄块 `meta.bugChannel ?? meta.bugZh` + 主题中文 `meta.bugTopicZh ?? meta.titleZh` + 主题英文小 caps `meta.bugTopicEn ?? meta.bugEn`）。
 
 字幕参数（`CAPTION_PARAMS`，测试锁定）：语块错峰 0.22 秒、入场 0.38 秒、缩放 1.12→1 加渐入无过冲、黄块展开 0.30 秒且实测宽度前后留间距、900 字重统一、英文行淡入 0.40 秒；中文 88px、英文 33px、左对齐 x=120、基线 948/1014。阴影为 20px 软阴影（单层 shadowBlur、offsetY 4），要求无重影：非高亮字只画一遍带阴影，高亮字在黄块内画墨色一遍且不带阴影，不叠绘同字形。高亮起始延后 `highlightDelay=0.30` 秒（语块近 settled 后黄块再展开，不与缩放叠闪）。视觉参数由 `tests/visual.test.mjs` 锁定（ledger 默认 + aurora-night 预设）。
@@ -49,7 +49,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 ## lib/timeline.mjs（Node 纯逻辑）
 
 - `validateFilm(film)`：结构、镜头、字幕、素材、声音与统计硬校验（实拍 ≥50%、示意图含 custom ≤12s、单镜 ≤6s、静态 ≤3s、切点 0.5s 网格、素材重复 ≤3、credit/source、声音禁令与 events 白名单、关键词恰好一个、fit≥0.82 等），错误指出哪一镜/哪条字幕、哪个字段、为什么。
-- `compileCaptions(film, wordTimings)`：clause 锚点加词级时码编译字幕起止（开口前 0.2 秒、句末后 0.4 秒，停留 ≥1.8 秒短分句例外标记，不合并）；接受元组与对象两种词时码形状。
+- `compileCaptions(film, wordTimings)`：clause 锚点加词级时码编译字幕起止（开口前 0.2 秒、句末后 0.4 秒且不跨朗读结束后的镜头切点，停留 ≥1.8 秒、短分句/封顶/钳制例外标记，不合并）；接受元组与对象两种词时码形状。
 - `captionTimingErrors(captions, wordTimings)`：字幕与配音对齐审计（锚词对应、覆盖率、停留）。
 - `CAPTION_PARAMS`、`SHOT_TYPES`、`VALIDATION_LIMITS`：规范参数与校验阈值。
 

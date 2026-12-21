@@ -42,15 +42,15 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 共享库 API（lib/）
 
-- `lib/caption-news.js`（浏览器 ES module）：导出 `CAPTION_PARAMS`、`LOOKS`（ledger 默认 / aurora-night 预设）、`VISUAL_PARAMS`（恒为 ledger）、`TRANSITIONS`、`createEngine(canvas, film, opts)` 返回 `{render(t), texts(), events(), ready, preload, drawCover, components, helpers, duration, failedAssets, look}`。film 须为编译产物（字幕带 t0/t1），clause-only 抛错。组件：captionCard/bug/sourceTag/credit/veil/ledger/num/bigNumber/hook/footage/photo/lineChart/barChart/ledgerCard/dataRows/split/grid/freeze/mapRoute/documentHighlight/titleCard/endCard/drawCover/lowerThird/backdrop/particleField/flowArrows/fieldLines/discImage/diagramLabel/annotate/rowBand/scanBand/chipLabel/glowDisc。内置 kind 只留通用 particleField/dataRows/colorCard；选题 kind 在各工程 custom.js。
-- `lib/timeline.mjs`（Node 纯逻辑）：导出 `validateFilm(film) -> {ok,errors[],warnings[],stats}`、`compileCaptions(film, wordTimings)`、`captionTimingErrors(captions, wordTimings)`、`SHOT_TYPES`、`CAPTION_PARAMS`、`VALIDATION_LIMITS`。词时码接受元组与对象两种形状。
+- `lib/caption-news.js`（浏览器 ES module）：导出 `CAPTION_PARAMS`、`FLASH_PARAMS`（白闪不透明度上限 0.30）、`LOOKS`（ledger 默认 / aurora-night 预设）、`VISUAL_PARAMS`（恒为 ledger）、`TRANSITIONS`、`createEngine(canvas, film, opts)` 返回 `{render(t), texts(), events(), ready, preload, drawCover, components, helpers, duration, failedAssets, look}`。film 须为编译产物（字幕带 t0/t1），clause-only 抛错。组件：captionCard/bug/sourceTag/credit/veil/ledger/num/bigNumber/hook/footage/photo/lineChart/barChart/ledgerCard/dataRows/split/grid/freeze/mapRoute/documentHighlight/titleCard/endCard/drawCover/lowerThird/backdrop/particleField/flowArrows/fieldLines/discImage/diagramLabel/annotate/rowBand/scanBand/chipLabel/glowDisc。内置 kind 只留通用 particleField/dataRows/colorCard；选题 kind 在各工程 custom.js。
+- `lib/timeline.mjs`（Node 纯逻辑）：导出 `validateFilm(film) -> {ok,errors[],warnings[],stats}`、`compileCaptions(film, wordTimings)`（句后保留不跨朗读结束后的镜头切点，钳制致停留不足记 `dwellException`）、`captionTimingErrors(captions, wordTimings, opts)`（`opts.shots`/`opts.boundaries` 传切点审计钳制）、`SHOT_TYPES`、`CAPTION_PARAMS`、`VALIDATION_LIMITS`。词时码接受元组与对象两种形状。
 - 字幕参数：chunkStagger 0.22、chunkIn 0.38、scaleFrom 1.12、overshoot 0、highlightWipe 0.30、highlightDelay 0.30、enFade 0.40、leadIn 0.2、holdAfter 0.4、zhSize 88、enSize 33、x 120、zhY 948、enY 1014、minFit 0.82、shadowBlur 20、honey #FFC21A、ivory #F7F5EF、ink #0E0E0C、red #FF4A3D、grey #8D8B83、panel #151512。
 
 ## 工具 CLI（tools/cn.py）
 
-子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`（`--pause-threshold/--pause-add` 句间停顿参数）、`storyboard <project>`（先 validate+fonts）、`sample <project>`、`render <project>`（含 srt+poster.jpg）、`cover <project>`、`srt <project>`、`check <project>`（逐帧纯黑一帧即报 + 整幅闪烁）、`flicker <project> [--file 素材]`（素材闪烁预检）、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
+子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`（`--pause-threshold/--pause-add` 句间停顿参数）、`storyboard <project>`（先 validate+fonts）、`sample <project>`、`render <project>`（含 srt+poster.jpg）、`cover <project>`、`srt <project>`、`check <project>`（逐帧纯黑一帧即报 + 整幅闪烁 + 转场亮度尖峰）、`flicker <project> [--file 素材]`（素材闪烁预检）、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
 - 产物不覆盖已有成片：带版本后缀；失败非零退出并说明哪一步。
-- 自检报告写 `<project>/out/check-report.json` 与 `.md`（含 frames_checked/black_frames/black_declared_count/flicker 字段）；闪烁预检报告 `out/flicker-report.json`。
+- 自检报告写 `<project>/out/check-report.json` 与 `.md`（含 frames_checked/black_frames/black_declared_count/flicker/luma_spikes 字段）；闪烁预检报告 `out/flicker-report.json`。
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
 - 渲染复用 core/render（video.mjs/still.mjs/readcheck.mjs/srt.py/mux.sh），路径以技能目录为 LIB。直调 still/mix/ffmpeg 无校验钩子，正式流程只走 cn.py。
 

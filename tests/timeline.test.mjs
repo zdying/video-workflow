@@ -217,6 +217,7 @@ test('compileCaptions：t0=首词-0.2，t1=末词+0.4', { skip }, () => {
 
 test('compileCaptions：t1 不越过下一条 t0，t0 不小于 0', { skip }, () => {
   const film = validFilm();
+  film.shots = []; // 隔离切点钳制，只测下一条 t0 封顶（钳制另有专测）
   film.captions = [
     { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
     { id: 'c2', clause: { line: 'L02', startWord: 0, endWord: 2 }, zh: '它始终|{藏着}', en: 'It stays hidden' },
@@ -380,6 +381,7 @@ test('探针 S7：覆盖率/锚词文本/末条 t1 上限', { skip }, () => {
 
 test('探针：短分句停留例外（延至下一条 t0 前 + dwellException 留痕）', { skip }, () => {
   const film = validFilm();
+  film.shots = []; // 隔离切点钳制，只测短分句延长（钳制另有专测）
   film.captions = [
     { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球|{升起}', en: 'Moon rises' },
     { id: 'c2', clause: { line: 'L01', startWord: 2, endWord: 4 }, zh: '它始终|{藏着}', en: 'It stays hidden' },
@@ -540,4 +542,38 @@ test('blackFrames/flickerAllow 声明与 voice.pause 格式校验', { skip }, ()
   const r = lib.validateFilm(bad);
   assert.ok(r.errors.some(e => e.includes('blackFrames')));
   assert.ok(r.errors.some(e => e.includes('voice.pause')));
+});
+
+test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留痕', { skip }, () => {
+  // 朗读 2.0–2.8，切点在 3.0：句后保留本到 3.2，须钳制到切点 3.0
+  const film = validFilm(); // shots 切点 0/3/6/9/12
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球|{升起}', en: 'Moon rises' },
+  ];
+  const words = { L01: [W('Moon', 2.0, 2.4), W('rises', 2.4, 2.8)] };
+  const caps = asArray(lib.compileCaptions(film, words));
+  approx(caps[0].t1, 3.0, 't1 钳制到镜头切点，不挂新镜头');
+  // 停留 1.2s < 朗读0.8+0.6：钳制优先，记 dwellException，审计（带 shots）放行
+  assert.equal(caps[0].dwellException, true, '切点钳制致停留不足应记例外');
+  assert.deepEqual(lib.captionTimingErrors(caps, words, { shots: film.shots }), [],
+    '带切点审计应放行钳制结果');
+  // 人工把 t1 延过切点：审计须报错
+  const crossed = caps.map(c => ({ ...c, t1: 3.3 }));
+  assert.ok(lib.captionTimingErrors(crossed, words, { shots: film.shots }).length > 0,
+    't1 跨切点应被审计检出');
+  // 朗读中途切镜不截断：朗读 2.0–4.0 跨切点 3.0，t1 仍为句末+0.4
+  const film2 = validFilm();
+  film2.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+  ];
+  const caps2 = asArray(lib.compileCaptions(film2, WORDS));
+  approx(caps2[0].t1, 4.4, '朗读中切镜不截断字幕');
+  assert.ok(!caps2[0].dwellException, '未钳制不应记例外');
+  // 长朗读句后钳制：朗读 0.5–2.8（2.3s），t0=0.3，t1 钳制 3.0，
+  // 停留 2.7 < 朗读+0.6=2.9，同样例外留痕而非跨切点凑停留
+  const words3 = { L01: [W('Moon', 0.5, 1.6), W('rises', 1.6, 2.8)] };
+  const caps3 = asArray(lib.compileCaptions(film, words3));
+  approx(caps3[0].t1, 3.0, '长朗读 t1 同样钳制到切点');
+  assert.equal(caps3[0].dwellException, true);
+  assert.deepEqual(lib.captionTimingErrors(caps3, words3, { shots: film.shots }), []);
 });

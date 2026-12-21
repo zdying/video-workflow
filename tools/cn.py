@@ -70,10 +70,18 @@ BLACK_YAVG_MAX = 20.0
 BLACK_YMAX_MAX = 24.0
 # 闪烁判定：整幅平均亮度短时跳变后反向跳回（曝光振荡），两腿均在
 # 10–45（0–255）之间，反转间隔 ≤4 帧；持续变化（切镜/渐变/主体运动）
-# 与设计白闪/高亮扫过的大跳变（>45）不算，见 detect_flicker。
+# 不算，见 detect_flicker。设计白闪不透明度上限 0.30（lib FLASH_PARAMS），
+# 暗场整幅跳变约 ≤65，落在闪烁带之上、尖峰阈值之下，不误报。
 FLICKER_MIN_JUMP = 10.0
 FLICKER_MAX_JUMP = 45.0
 FLICKER_MAX_RETURN_FRAMES = 4
+# 转场亮度尖峰判定：单帧整幅跳变 ≥75 后 ≤4 帧内回到跳变前基线附近
+# （±25）即故障式强闪（旧式 0.9 不透明度白闪暗场跳变 >90）。正常切镜
+# 跳变再大也是持续变化、不回基线，不误报；白闪转场不再无条件排除。
+# 有意强闪（闪电/频闪）用 film.flickerAllow 声明放行。
+LUMA_SPIKE_MIN_JUMP = 75.0
+LUMA_SPIKE_RETURN_TOL = 25.0
+LUMA_SPIKE_MAX_RETURN_FRAMES = 4
 
 
 class StepError(Exception):
@@ -397,6 +405,7 @@ def timeline_bridge(film, words, starts):
             "dur": (film.get("meta") or {}).get("dur"),
             "noCaptionLines": voice.get("noCaptionLines") or [],
             "noCaptionRanges": voice.get("noCaption") or [],
+            "shots": film.get("shots") or [],
         },
     }
     script = (
@@ -507,7 +516,7 @@ def cmd_validate(proj, film=None):
         compiled_caps = bridge.get("compiledCaptions")
         for cap in compiled_caps or []:
             if cap.get("dwellException"):
-                warnings.append(f"字幕 {cap.get('id')} 停留例外：短分句或连续口播封顶，t1 至下一条 t0 前"
+                warnings.append(f"字幕 {cap.get('id')} 停留例外：短分句/连续口播/镜头切点钳制封顶"
                                 f"（{cap.get('t0')}–{cap.get('t1')}s），分句对齐优先")
         for w in warnings:
             log("validate", f"warning: {w}")
@@ -1425,6 +1434,40 @@ def detect_flicker(frames, boundaries=(), allow=()):
     return merged
 
 
+def detect_luma_spikes(frames, allow=()):
+    """转场亮度尖峰检测：整幅平均亮度单帧跳变 ≥LUMA_SPIKE_MIN_JUMP 后
+    ≤4 帧内回到跳变前基线 ±LUMA_SPIKE_RETURN_TOL 内，即故障式强闪
+    （强白闪/曝光尖峰）。正常切镜是持续变化、不回基线，不误报；
+    设计白闪（不透明度 ≤0.30）跳变约 ≤65，不触发。allow 声明区间
+    （film.flickerAllow）内的事件放行。相邻事件 0.5s 内合并。"""
+    ys = [f["yavg"] for f in frames]
+    events = []
+    for i in range(1, len(ys)):
+        jump = ys[i] - ys[i - 1]
+        if abs(jump) < LUMA_SPIKE_MIN_JUMP:
+            continue
+        base = ys[i - 1]
+        for j in range(i + 1, min(len(ys), i + 1 + LUMA_SPIKE_MAX_RETURN_FRAMES)):
+            if abs(ys[j] - base) <= LUMA_SPIKE_RETURN_TOL:
+                t = frames[i]["t"]
+                if any(r["a"] - 1e-6 <= t < r["b"] - 1e-6 for r in allow):
+                    break
+                events.append({"t": round(t, 3), "frame": frames[i]["frame"],
+                               "jump": round(jump, 1),
+                               "return_t": round(frames[j]["t"], 3),
+                               "base_yavg": round(base, 1),
+                               "peak_yavg": round(ys[i], 1)})
+                break
+    merged = []
+    for e in events:
+        if merged and e["t"] - merged[-1]["t"] <= 0.5:
+            merged[-1]["count"] = merged[-1].get("count", 1) + 1
+            merged[-1]["last_t"] = e["t"]
+        else:
+            merged.append(dict(e))
+    return merged
+
+
 def cmd_flicker(proj, file=None):
     """素材闪烁预检：--file 指定单个素材；未指定扫镜头表引用的视频素材
     （mp4/mov/webm/mkv，帧序列/图片跳过并明说）。检出闪烁非零退出。"""
@@ -1480,20 +1523,19 @@ def cmd_check(proj, file=None, expect_dur=None):
     caps = sorted(cdir.glob("cap-*.jpg"))
     cap_sheet = tile_images(caps, cdir / "captions.jpg", cols=4, step="check",
                             labels=[f"{i}s" for i in range(len(caps))], cell_w=480) if caps else None
-    # 逐帧纯黑 + 整幅闪烁（同一遍 signalstats）：一帧纯黑即报，
-    # 有意黑场须 film.blackFrames 声明；闪烁切镜边界与白闪转场不计。
+    # 逐帧纯黑 + 整幅闪烁 + 转场亮度尖峰（同一遍 signalstats）：一帧纯黑
+    # 即报，有意黑场须 film.blackFrames 声明；闪烁切镜边界不计，白闪转场
+    # 不再无条件排除——强闪由亮度尖峰检测按阈值拦。
     with timing_step("check:frames"):
         frames = frame_luma_series(target, step="check")
     black, black_declared = detect_black_frames(
         frames, declared_ranges(film, "blackFrames"))
     boundaries = [float(s[k]) for s in film.get("shots", []) or []
                   for k in ("a", "b") if isinstance(s.get(k), (int, float))]
-    boundaries += [float(s["a"]) + d for s in film.get("shots", []) or []
-                   if (s.get("params") or {}).get("transition") == "flash"
-                   and isinstance(s.get("a"), (int, float))
-                   for d in (0.1, 0.2, 0.3)]
+    flicker_allow = declared_ranges(film, "flickerAllow")
     flicker = detect_flicker(frames, boundaries=boundaries,
-                             allow=declared_ranges(film, "flickerAllow"))
+                             allow=flicker_allow)
+    luma_spikes = detect_luma_spikes(frames, allow=flicker_allow)
     sil_log = ffmpeg_stderr(["-i", str(target), "-af", "silencedetect=noise=-45dB:d=0.6",
                              "-vn", "-f", "null", "-"])
     silences = [{"start": float(a), "end": float(b)} for a, b in
@@ -1509,6 +1551,10 @@ def cmd_check(proj, file=None, expect_dur=None):
     if flicker:
         issues.append(f"整幅闪烁 {len(flicker)} 处: "
                       + ", ".join(f"{e['t']}s" for e in flicker[:10]))
+    if luma_spikes:
+        issues.append(f"转场亮度尖峰 {len(luma_spikes)} 处（单帧跳变≥{LUMA_SPIKE_MIN_JUMP:.0f} "
+                      f"后迅速回落，强白闪/曝光尖峰）: "
+                      + ", ".join(f"{e['t']}s 跳变{e['jump']:+.0f}" for e in luma_spikes[:10]))
     design_sil = (film.get("music") or {}).get("silences") or []
     def in_design(s):
         return any(isinstance(r, (list, tuple)) and len(r) == 2
@@ -1531,6 +1577,7 @@ def cmd_check(proj, file=None, expect_dur=None):
               "black_frames": black, "black_frame_count": len(black),
               "black_declared_count": black_declared,
               "flicker": flicker, "flicker_count": len(flicker),
+              "luma_spikes": luma_spikes, "luma_spike_count": len(luma_spikes),
               "silences": silences, "loudness": loud,
               "issues": issues, "ok": not issues}
     (out / "check-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1540,6 +1587,7 @@ def cmd_check(proj, file=None, expect_dur=None):
           f"- 逐帧纯黑（共查 {len(frames)} 帧，一帧即报）: {black or '无'}"
           f"（已声明黑场 {black_declared} 帧）",
           f"- 整幅闪烁: {flicker or '无'}",
+          f"- 转场亮度尖峰（跳变≥{LUMA_SPIKE_MIN_JUMP:.0f} 后回落）: {luma_spikes or '无'}",
           f"- 静默段（<-45dB, ≥0.6s）: {silences or '无'}",
           f"- 响度: {loud['integrated_lufs']} LUFS / LRA {loud['lra_lu']} LU / 真峰值 {loud['true_peak_dbtp']} dBTP（目标 -14±1 LUFS、≤-1 dBTP）",
           f"- 问题: {issues or '无（自动项通过；画面/字幕仍须人工看拼图）'}", ""]
