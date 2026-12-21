@@ -4,7 +4,9 @@
 #   sh scripts/setup.sh deps             安装核心依赖（Node 包、无头浏览器、Python 核心包）到本技能目录
 #   sh scripts/setup.sh deps voice       追加配音层（Kokoro/edge-tts/语音检查 + Kokoro 模型下载到 core/tts/）
 #   sh scripts/setup.sh deps music       追加配乐层 Python 依赖；采样包按需取，不全量下载
-#   sh scripts/setup.sh resources        公共资源全量下载一次（字体/Kokoro/5采样库/依赖/浏览器，幂等）
+#   sh scripts/setup.sh resources        必需公共资源下载一次（字体/Kokoro/依赖/浏览器，幂等；版本钉死）
+#   sh scripts/setup.sh resources --sampler  追加可选采样库 5 库（约1.4GB，采样配乐经用户确认后）
+#   sh scripts/setup.sh resources --hdri     追加可选 hdri（字幕新闻路径不用）
 #   sh scripts/setup.sh deps music <lib> 只 fetch 指定单个采样库（freepats|karoryfer|salamander|vcsl|vsco2ce）
 # 采样按乐器按需：sampler 渲染时只下载用到的库；也可预取单个库：
 #   sh scripts/fetch.sh instruments <lib>   或   .venv/bin/python core/audio/sampler.py --need <乐器名|mix.py>
@@ -85,5 +87,5 @@ case "$1" in
   "") check ;;
   deps) shift; deps "$@" ;;
   resources) shift; exec sh scripts/resources.sh "$@" ;;
-  *) echo "usage: sh scripts/setup.sh [deps [voice] [music [lib]] | resources [--check]]"; exit 1 ;;
+  *) echo "usage: sh scripts/setup.sh [deps [voice] [music [lib]] | resources [--check] [--sampler] [--hdri]]"; exit 1 ;;
 esac

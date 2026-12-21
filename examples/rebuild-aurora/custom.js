@@ -22,10 +22,10 @@ export function register(registerShot) {
     const lt = t - (p.origin ?? shot.a);
     const { backdrop, discImage, particleField, flowArrows, diagramLabel, veil } = components;
     backdrop(t, { seed: p.seed ?? 7 });
-    const R = 318 + 18 * helpers.seg(lt, 0, 8.2); // 左缘贴边被裁（原片同款）
+    const R = 318 + 18 * helpers.seg(lt, 0, 8.2);
     discImage({
-      asset: p.sunAsset, x: 282, y: 470, r: R, rim: '#FFB03A',
-      label: p.sunLabel, labelX: 210, labelY: 150, glow: 0.26, imgScale: 1.0, terminator: 0.12,
+      asset: p.sunAsset, x: 365, y: 470, r: R, rim: '#FFB03A',
+      label: p.sunLabel, labelX: 295, labelY: 150, glow: 0.26, imgScale: 1.0, terminator: 0.12,
     });
     const speed = lt < (p.fastAt ?? 1.5) ? (p.speed?.[0] ?? 260) : (p.speed?.[1] ?? 520);
     // 方向规则：太阳在左、地球在右 → 粒子水平向右（slope 0 / dir 1），箭头向右
@@ -79,6 +79,52 @@ export function register(registerShot) {
       ctx.restore();
     }
     veil();
+  });
+
+  // 颜色账本卡（还原原 v2 colorCard）：标题 + 四行逐行入场 + 83.5s 后扫光
+  registerShot('auroraColorCard', ({ ctx, t, shot, components, helpers }) => {
+    const p = shot.params || {};
+    const { eo, seg, text, C, F } = helpers;
+    components.backdrop(t, { seed: 29 });
+    text(p.title || '颜色从哪里来', 140, 210, `900 54px ${F.zh9}`, C.ink);
+    const cols = ['#3DFF7A', '#FF5A5A', '#5AA2FF', '#FF8FD6'];
+    const rowT = [76.2, 77.8, 80.8, 82.8];
+    (p.rows || []).forEach(([gas, alt, colName], i) => {
+      const pr = eo(seg(t, rowT[i] ?? shot.a + i, (rowT[i] ?? shot.a + i) + 0.7));
+      if (pr <= 0) return;
+      const yy = 300 + i * 118;
+      ctx.save(); ctx.globalAlpha = pr;
+      ctx.fillStyle = 'rgba(247,245,239,0.08)'; ctx.fillRect(140, yy - 64, 1500 * pr, 96);
+      ctx.fillStyle = cols[i]; ctx.fillRect(140, yy - 64, 26, 96);
+      text(gas, 210, yy, `900 52px ${F.zh9}`, C.ink);
+      text(alt, 430, yy, `800 46px ${F.n8}`, C.ink);
+      text(colName, 980, yy, `900 52px ${F.zh9}`, cols[i]);
+      ctx.restore();
+    });
+    if (t > 83.5) {
+      const sweep = ((t - 83.5) % 4) / 4;
+      ctx.fillStyle = 'rgba(255,194,26,0.16)';
+      ctx.fillRect(140 + 1500 * sweep, 236, 90, 472);
+    }
+    components.veil();
+  });
+
+  // 片尾（还原原 v2 ending）：实拍幕布，116s 后压暗出标题与署名
+  registerShot('auroraEnding', ({ ctx, t, shot, components, helpers }) => {
+    const p = shot.params || {};
+    const { eo, seg, text, C, F, W, H } = helpers;
+    components.footage(shot, t);
+    if (t >= 116) {
+      ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(0, 0, W, H);
+      const pr = eo(seg(t, 116, 116.9));
+      ctx.save(); ctx.globalAlpha = pr;
+      text(p.titleZh || '', W / 2, 520, `900 92px ${F.zh9}`, C.ink, 'center');
+      text(p.titleEn || '', W / 2, 600, `600 40px ${F.n8}`, C.honey, 'center');
+      text(p.credits || '素材：Harriniva Hotels & Safaris（CC BY 3.0）· NASA（公有领域）· HachiBoy（CC BY 4.0）',
+        W / 2, 685, `900 24px ${F.zh9}`, 'rgba(247,245,239,0.85)', 'center');
+      ctx.restore();
+    }
+    components.veil();
   });
 
   // ---- 极光选题 kind（自共享库移出，只在本工程注册）----

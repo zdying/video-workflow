@@ -29,7 +29,7 @@ description: 剪辑纪实·字幕新闻（Caption News）科普视频技能。�
 
 ## 开工前
 
-1. 先跑 `sh scripts/setup.sh resources`：公共资源（全量字体 `assets/fonts/`、Kokoro 模型+音色、全部 5 个乐器采样库、Node/Python 依赖、无头浏览器）检查清单式核对，缺失一次性全量下载，已齐备直接跳过（幂等，可重复运行；`--check` 只检查）。公共资源只下载一次、后续直接用；**每支视频只下载选题专属素材**。字体子集由 `cn.py fonts` 从本地全量源字体生成，不联网。缺系统工具（Node 20+、ffmpeg 7+、Python 3.11+）报给用户，不自己安装系统软件。
+1. 先跑 `sh scripts/setup.sh resources`：公共资源只下载需要的：默认只下必需包（全量字体 `assets/fonts/`、Kokoro 模型+音色、Node/Python 依赖、无头浏览器，约 370M 模型字体 + 依赖），检查清单式核对，缺失一次性补齐，已齐备直接跳过（幂等，可重复运行；`--check` 只检查、不报可选包缺失）。5 个乐器采样库（约 1.4GB）与 hdri 为可选包，默认不下载：采样配乐经用户确认后用 `sh scripts/setup.sh resources --sampler` 单独下载（hdri 用 `--hdri`，字幕新闻路径用不到）。资源版本钉死：包版本由 `scripts/assets.json` 清单钉死（发布仓库+release tag+每包 sha256，下载后校验、失败报错），字体钉死 google/fonts 具体提交并逐文件 sha256 校验；升级资源须改清单并复验，不跟随 latest/浮动分支。公共资源只下载一次、后续直接用；**每支视频只下载选题专属素材**。字体子集由 `cn.py fonts` 从本地全量源字体生成，不联网。缺系统工具（Node 20+、ffmpeg 7+、Python 3.11+）报给用户，不自己安装系统软件。
 2. **必读**（完整读，不凭摘要）：本文件、`docs/SPEC.md`、`docs/CONTRACT.md`、`docs/COMPONENTS.md`。找标杆片学语法在制作方案写完之后：先写自己的方案，再对照标杆学手法；只学语法，不复制其故事、弧线、镜头、道具与时间轴。
 3. 新片从 `template/` 复制工程起步（`python3 tools/cn.py new <dir>`），共享组件从 `lib/` 调用，构建与自检用 `tools/cn.py`。不得每支重写字幕、角标等骨架代码；选题专属示意图用定制镜头接口（custom shot）在工程 `custom.js` 注册，不进共享库。
 4. 中文配音提示：中文用 edge-tts（微软在线服务），**需要联网**；离线 Kokoro 中文音色能读但音色平。需求确认时先说清，离线则与用户一起决策，不擅自换方案。

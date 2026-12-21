@@ -1,5 +1,5 @@
 {
- "_comment": "极光32秒样片重建（基准 aurora_sample_32s_v2.mp4）。meta.look 显式选用 'aurora-night' 深蓝星尘预设（共享库默认 ledger 账本）。字幕 clause-only（无手写 t0/t1），由 cn.py validate 按词级时码编译为 film.compiled.json 后渲染。6个逻辑镜头；太阳风/磁层因单镜>6s校验拆a/b子镜，custom以params.origin锚定连续动画。fps用技能定版30（样片24）。",
+ "_comment": "极光整片工程（120秒，原v2镜头表20镜+35条字幕一句一条）：样片取前32秒低清截取渲染，校验按整片。仅修正太阳风水平向右与字幕clause编译；配乐原版合成；角标极光AURORA。",
  "captions": [
   {
    "en": "Not as light,",
@@ -10,34 +10,21 @@
     "startWord": 11,
     "endWord": 13
    },
-   "t0": 4.86,
-   "t1": 5.78,
+   "t0": 4.9,
+   "t1": 5.8,
    "dwellException": true
   },
   {
-   "en": "but as a wind of charged",
-   "id": "C02a",
-   "zh": "而是一股|{带电}",
+   "en": "but as a wind of charged particles streaming from the Sun:",
+   "id": "C02",
+   "zh": "而是一股|{带电粒子流}",
    "clause": {
     "line": "P1",
     "startWord": 14,
-    "endWord": 19
-   },
-   "t0": 5.78,
-   "t1": 6.92,
-   "dwellException": true
-  },
-  {
-   "en": "particles streaming from the Sun:",
-   "id": "C02b",
-   "zh": "{粒子流}|来自太阳",
-   "clause": {
-    "line": "P1",
-    "startWord": 20,
     "endWord": 24
    },
-   "t0": 6.92,
-   "t1": 9.18,
+   "t0": 5.8,
+   "t1": 9.28,
    "dwellException": true
   },
   {
@@ -49,8 +36,8 @@
     "startWord": 25,
     "endWord": 27
    },
-   "t0": 9.18,
-   "t1": 10.56,
+   "t0": 9.28,
+   "t1": 10.52,
    "dwellException": true
   },
   {
@@ -62,8 +49,8 @@
     "startWord": 28,
     "endWord": 37
    },
-   "t0": 10.56,
-   "t1": 14.36,
+   "t0": 10.52,
+   "t1": 14.4,
    "dwellException": true
   },
   {
@@ -75,8 +62,8 @@
     "startWord": 38,
     "endWord": 45
    },
-   "t0": 14.36,
-   "t1": 17.14
+   "t0": 14.4,
+   "t1": 17.18
   },
   {
    "en": "Earth is not defenseless.",
@@ -88,32 +75,20 @@
     "endWord": 3
    },
    "t0": 17.5,
-   "t1": 19.3
-  },
-  {
-   "en": "Its magnetic field forms",
-   "id": "C07a",
-   "zh": "它的磁场|{形成}",
-   "clause": {
-    "line": "P2",
-    "startWord": 4,
-    "endWord": 7
-   },
-   "t0": 19.36,
-   "t1": 20.76,
+   "t1": 19.32,
    "dwellException": true
   },
   {
-   "en": "a vast shield,",
-   "id": "C07b",
-   "zh": "一道|{巨大护盾}",
+   "en": "Its magnetic field forms a vast shield,",
+   "id": "C07",
+   "zh": "磁场形成|{巨大护盾}",
    "clause": {
     "line": "P2",
-    "startWord": 8,
+    "startWord": 4,
     "endWord": 10
    },
-   "t0": 20.76,
-   "t1": 22.06,
+   "t0": 19.32,
+   "t1": 22.12,
    "dwellException": true
   },
   {
@@ -125,8 +100,9 @@
     "startWord": 11,
     "endWord": 20
    },
-   "t0": 22.06,
-   "t1": 25.82
+   "t0": 22.12,
+   "t1": 25.92,
+   "dwellException": true
   },
   {
    "en": "But the shield does not simply block the storm.",
@@ -137,8 +113,8 @@
     "startWord": 21,
     "endWord": 29
    },
-   "t0": 25.96,
-   "t1": 28.6,
+   "t0": 25.92,
+   "t1": 28.52,
    "dwellException": true
   },
   {
@@ -150,28 +126,373 @@
     "startWord": 30,
     "endWord": 34
    },
-   "t0": 28.6,
-   "t1": 30.52
+   "t0": 28.52,
+   "t1": 30.56,
+   "dwellException": true
+  },
+  {
+   "en": "When the magnetic field carried by the wind links with Earth's own in a process called magnetic reconnection,",
+   "id": "C11",
+   "zh": "太阳风磁场与地球磁场|{相连}",
+   "clause": {
+    "line": "P2",
+    "startWord": 35,
+    "endWord": 52
+   },
+   "t0": 30.56,
+   "t1": 36.36,
+   "dwellException": true
+  },
+  {
+   "en": "energy pours into the magnetosphere and is stored in its long tail,",
+   "id": "C12",
+   "zh": "能量注入磁层|{储存在磁尾}",
+   "clause": {
+    "line": "P2",
+    "startWord": 53,
+    "endWord": 64
+   },
+   "t0": 36.36,
+   "t1": 40.32,
+   "dwellException": true
+  },
+  {
+   "en": "stretched away from the Sun.",
+   "id": "C13",
+   "zh": "磁尾被拉向|{背阳一侧}",
+   "clause": {
+    "line": "P2",
+    "startWord": 65,
+    "endWord": 69
+   },
+   "t0": 40.32,
+   "t1": 42.08,
+   "dwellException": true
+  },
+  {
+   "en": "Then, often in sudden bursts, that energy is released.",
+   "id": "C14",
+   "zh": "然后能量|{突然释放}",
+   "clause": {
+    "line": "P2",
+    "startWord": 70,
+    "endWord": 78
+   },
+   "t0": 42.08,
+   "t1": 46.04
+  },
+  {
+   "en": "Electrons are accelerated along magnetic field lines,",
+   "id": "C15",
+   "zh": "电子沿磁力线|{被加速}",
+   "clause": {
+    "line": "P2",
+    "startWord": 79,
+    "endWord": 85
+   },
+   "t0": 46.16,
+   "t1": 49.54,
+   "dwellException": true
+  },
+  {
+   "en": "spiraling down toward the regions around the magnetic poles.",
+   "id": "C16",
+   "zh": "螺旋沉降|{极地}周围",
+   "clause": {
+    "line": "P2",
+    "startWord": 86,
+    "endWord": 94
+   },
+   "t0": 49.54,
+   "t1": 53.26
+  },
+  {
+   "en": "That is why auroras favour the poles.",
+   "id": "C17",
+   "zh": "这就是极光|偏爱{极地}的原因",
+   "clause": {
+    "line": "P3",
+    "startWord": 0,
+    "endWord": 6
+   },
+   "t0": 53.7,
+   "t1": 55.94,
+   "dwellException": true
+  },
+  {
+   "en": "The field lines converge there, guiding particles into the upper atmosphere in rings called auroral ovals.",
+   "id": "C18",
+   "zh": "磁力线汇聚|形成{极光卵}",
+   "clause": {
+    "line": "P3",
+    "startWord": 7,
+    "endWord": 22
+   },
+   "t0": 55.94,
+   "t1": 62.48
+  },
+  {
+   "en": "About 100 to 200 kilometres overhead,",
+   "id": "C19",
+   "zh": "{100–200 公里}|高空",
+   "clause": {
+    "line": "P3",
+    "startWord": 23,
+    "endWord": 28
+   },
+   "t0": 62.52,
+   "t1": 65,
+   "dwellException": true
+  },
+  {
+   "en": "those electrons strike oxygen and nitrogen.",
+   "id": "C20",
+   "zh": "电子撞击|{氧和氮}",
+   "clause": {
+    "line": "P3",
+    "startWord": 29,
+    "endWord": 34
+   },
+   "t0": 65,
+   "t1": 68.4
+  },
+  {
+   "en": "The collisions excite the gases,",
+   "id": "C21",
+   "zh": "碰撞使气体|{被激发}",
+   "clause": {
+    "line": "P3",
+    "startWord": 35,
+    "endWord": 39
+   },
+   "t0": 68.54,
+   "t1": 69.98,
+   "dwellException": true
+  },
+  {
+   "en": "and as they settle back down they release the extra energy as light.",
+   "id": "C22",
+   "zh": "回落时|释放能量{发光}",
+   "clause": {
+    "line": "P3",
+    "startWord": 40,
+    "endWord": 52
+   },
+   "t0": 69.98,
+   "t1": 74.82
+  },
+  {
+   "en": "The colors follow from that.",
+   "id": "C23",
+   "zh": "{颜色}|由此而来",
+   "clause": {
+    "line": "P4",
+    "startWord": 0,
+    "endWord": 4
+   },
+   "t0": 75.1,
+   "t1": 76.8,
+   "dwellException": true
+  },
+  {
+   "en": "At those heights, oxygen gives the familiar green.",
+   "id": "C24",
+   "zh": "这个高度氧|发出{绿色}",
+   "clause": {
+    "line": "P4",
+    "startWord": 5,
+    "endWord": 12
+   },
+   "t0": 76.8,
+   "t1": 79.98
+  },
+  {
+   "en": "Higher still, above roughly two hundred kilometers, oxygen can glow red.",
+   "id": "C25",
+   "zh": "更高处氧|发出{红色}",
+   "clause": {
+    "line": "P4",
+    "startWord": 13,
+    "endWord": 22
+   },
+   "t0": 80,
+   "t1": 84.62
+  },
+  {
+   "en": "Nitrogen adds blue,",
+   "id": "C26",
+   "zh": "氮|带来{蓝色}",
+   "clause": {
+    "line": "P4",
+    "startWord": 23,
+    "endWord": 25
+   },
+   "t0": 84.82,
+   "t1": 86,
+   "dwellException": true
+  },
+  {
+   "en": "and along the lower edge, sometimes a pink fringe.",
+   "id": "C27",
+   "zh": "下缘有时|{粉红}镶边",
+   "clause": {
+    "line": "P4",
+    "startWord": 26,
+    "endWord": 34
+   },
+   "t0": 86,
+   "t1": 89.28
+  },
+  {
+   "en": "And because the particles follow magnetic field lines,",
+   "id": "C28",
+   "zh": "粒子沿{磁力线}|运动",
+   "clause": {
+    "line": "P4",
+    "startWord": 35,
+    "endWord": 42
+   },
+   "t0": 89.32,
+   "t1": 92.16,
+   "dwellException": true
+  },
+  {
+   "en": "the glow hangs in curtains and arcs that ripple as the field above them changes.",
+   "id": "C29",
+   "zh": "{光幕}垂落|随磁场波动",
+   "clause": {
+    "line": "P4",
+    "startWord": 43,
+    "endWord": 57
+   },
+   "t0": 92.16,
+   "t1": 97
+  },
+  {
+   "en": "When a powerful eruption from the Sun drives a geomagnetic storm,",
+   "id": "C30",
+   "zh": "太阳爆发引发|{地磁暴}",
+   "clause": {
+    "line": "P4",
+    "startWord": 58,
+    "endWord": 68
+   },
+   "t0": 97.1,
+   "t1": 101.08,
+   "dwellException": true
+  },
+  {
+   "en": "the oval expands, carrying the lights far from the poles,",
+   "id": "C31",
+   "zh": "极光卵|{扩张}",
+   "clause": {
+    "line": "P4",
+    "startWord": 69,
+    "endWord": 78
+   },
+   "t0": 101.08,
+   "t1": 104.68,
+   "dwellException": true
+  },
+  {
+   "en": "sometimes into skies that almost never see them.",
+   "id": "C32",
+   "zh": "{低纬}天空|也能看见",
+   "clause": {
+    "line": "P4",
+    "startWord": 79,
+    "endWord": 86
+   },
+   "t0": 104.68,
+   "t1": 107.96
+  },
+  {
+   "en": "So an aurora is not the Sun shining on the night.",
+   "id": "C33",
+   "zh": "极光{不是太阳}|照亮夜空",
+   "clause": {
+    "line": "P5",
+    "startWord": 0,
+    "endWord": 10
+   },
+   "t0": 108.2,
+   "t1": 111.26,
+   "dwellException": true
+  },
+  {
+   "en": "It is Earth's own air, glowing from within,",
+   "id": "C34",
+   "zh": "是地球大气|{自己在发光}",
+   "clause": {
+    "line": "P5",
+    "startWord": 11,
+    "endWord": 18
+   },
+   "t0": 111.26,
+   "t1": 114.14,
+   "dwellException": true
+  },
+  {
+   "en": "lit by energy that crossed 150 million kilometres to get here.",
+   "id": "C35",
+   "zh": "能量跨越|{1.5 亿公里}抵达",
+   "clause": {
+    "line": "P5",
+    "startWord": 19,
+    "endWord": 29
+   },
+   "t0": 114.14,
+   "t1": 119.24
   }
  ],
  "meta": {
   "bugEn": "AURORA",
   "bugZh": "极光",
   "cover": {
-   "at": 30.0,
-   "titleZh": "极光，是地球大气|自己在发光"
+   "at": 86.0,
+   "titleZh": "极光，是地球大气|自己在发光",
+   "size": 110,
+   "y": 280
   },
-  "dur": 32,
+  "dur": 120,
   "fps": 30,
   "height": 1080,
   "titleEn": "The Aurora: Earth's Air, Lit From Within",
   "titleZh": "极光，是地球大气自己在发光",
   "width": 1920,
   "look": "aurora-night",
-  "bugTopicZh": "大气发光"
+  "bugChannel": "极光 AURORA",
+  "bugTopicZh": "",
+  "bugTopicEn": "",
+  "restoreExceptions": [
+   {
+    "rule": "cutGrid",
+    "reason": "严格还原原样片切点4.6/9.2/17.4/19.3/26.0，不在0.5s网格"
+   },
+   {
+    "rule": "maxShotDur",
+    "reason": "严格还原原样片太阳风9.2-17.4(8.2s)与磁层19.3-26.0(6.7s)单镜，内部持续动画"
+   },
+   {
+    "rule": "footageRatio",
+    "reason": "严格还原原样片镜头表，动态实拍口径占比低于一半（钩子/定格实拍底未计）"
+   },
+   {
+    "rule": "staticDur",
+    "reason": "严格还原原样片26-32s定格收尾"
+   },
+   {
+    "rule": "assetReuse",
+    "reason": "严格还原原整片：地球示意底图多镜复用、curtain2/earth实拍重播为原片剪辑"
+   },
+   {
+    "rule": "diagramRun",
+    "reason": "严格还原原整片31-46.4s重联/释放/沉降示意连续段"
+   }
+  ]
  },
  "music": {
-  "_comment": "120BPM、根音A2/F2/G2/A2每2秒循环、26-32收薄、钩子重击0秒、数字滚轮tick 0.15-0.95。无whoosh/铃音/风声底。采样配乐（renderer:sampler）。",
+  "_comment": "原版合成配乐（原mix参数）：120BPM、A2/F2/G2/A2、26-32收薄、钩子重击、数字滚轮tick。无whoosh/铃音/风声。",
   "bpm": 120,
   "chords": [
    [
@@ -269,6 +590,270 @@
     32,
     "A",
     "m"
+   ],
+   [
+    32,
+    34,
+    "A",
+    "m"
+   ],
+   [
+    34,
+    36,
+    "F",
+    ""
+   ],
+   [
+    36,
+    38,
+    "G",
+    ""
+   ],
+   [
+    38,
+    40,
+    "A",
+    "m"
+   ],
+   [
+    40,
+    42,
+    "A",
+    "m"
+   ],
+   [
+    42,
+    44,
+    "F",
+    ""
+   ],
+   [
+    44,
+    46,
+    "G",
+    ""
+   ],
+   [
+    46,
+    48,
+    "A",
+    "m"
+   ],
+   [
+    48,
+    50,
+    "A",
+    "m"
+   ],
+   [
+    50,
+    52,
+    "F",
+    ""
+   ],
+   [
+    52,
+    54,
+    "G",
+    ""
+   ],
+   [
+    54,
+    56,
+    "A",
+    "m"
+   ],
+   [
+    56,
+    58,
+    "A",
+    "m"
+   ],
+   [
+    58,
+    60,
+    "F",
+    ""
+   ],
+   [
+    60,
+    62,
+    "G",
+    ""
+   ],
+   [
+    62,
+    64,
+    "A",
+    "m"
+   ],
+   [
+    64,
+    66,
+    "A",
+    "m"
+   ],
+   [
+    66,
+    68,
+    "F",
+    ""
+   ],
+   [
+    68,
+    70,
+    "G",
+    ""
+   ],
+   [
+    70,
+    72,
+    "A",
+    "m"
+   ],
+   [
+    72,
+    74,
+    "A",
+    "m"
+   ],
+   [
+    74,
+    76,
+    "F",
+    ""
+   ],
+   [
+    76,
+    78,
+    "G",
+    ""
+   ],
+   [
+    78,
+    80,
+    "A",
+    "m"
+   ],
+   [
+    80,
+    82,
+    "A",
+    "m"
+   ],
+   [
+    82,
+    84,
+    "F",
+    ""
+   ],
+   [
+    84,
+    86,
+    "G",
+    ""
+   ],
+   [
+    86,
+    88,
+    "A",
+    "m"
+   ],
+   [
+    88,
+    90,
+    "A",
+    "m"
+   ],
+   [
+    90,
+    92,
+    "F",
+    ""
+   ],
+   [
+    92,
+    94,
+    "G",
+    ""
+   ],
+   [
+    94,
+    96,
+    "A",
+    "m"
+   ],
+   [
+    96,
+    98,
+    "A",
+    "m"
+   ],
+   [
+    98,
+    100,
+    "F",
+    ""
+   ],
+   [
+    100,
+    102,
+    "G",
+    ""
+   ],
+   [
+    102,
+    104,
+    "A",
+    "m"
+   ],
+   [
+    104,
+    106,
+    "A",
+    "m"
+   ],
+   [
+    106,
+    108,
+    "F",
+    ""
+   ],
+   [
+    108,
+    110,
+    "G",
+    ""
+   ],
+   [
+    110,
+    112,
+    "A",
+    "m"
+   ],
+   [
+    112,
+    114,
+    "A",
+    "m"
+   ],
+   [
+    114,
+    116,
+    "F",
+    ""
+   ],
+   [
+    116,
+    118,
+    "G",
+    ""
+   ],
+   [
+    118,
+    120,
+    "A",
+    "m"
    ]
   ],
   "foley": [
@@ -279,22 +864,28 @@
    }
   ],
   "hits": {
-   "hook": 0
+   "hook": 0,
+   "burst": 42.3,
+   "ending": 114.5
   },
   "silences": [],
   "thin": [
    [
     26,
     32
+   ],
+   [
+    114.5,
+    120
    ]
   ],
-  "renderer": "sampler"
+  "renderer": "original-synth"
  },
  "shots": [
   {
    "a": 0,
    "asset": "frames/hook/f_001.jpg",
-   "b": 4.5,
+   "b": 4.6,
    "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
    "id": "S01-hook",
    "params": {
@@ -327,9 +918,9 @@
    "source": "Harriniva Hotels & Safaris · CC BY 3.0"
   },
   {
-   "a": 4.5,
+   "a": 4.6,
    "asset": "frames/curtain/f_001.jpg",
-   "b": 9.0,
+   "b": 9.2,
    "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
    "id": "S02-curtain",
    "params": {
@@ -343,8 +934,8 @@
    "type": "footage"
   },
   {
-   "a": 9.0,
-   "b": 12.0,
+   "a": 9.2,
+   "b": 17.4,
    "id": "S03-wind",
    "params": {
     "earthAsset": "assets/earth_900.jpg",
@@ -366,25 +957,9 @@
    "credit": "太阳 NASA GSFC · 地球 NASA/Apollo 17 · 公有领域"
   },
   {
-   "id": "S03f-curtain2",
-   "a": 12.0,
-   "b": 14.5,
-   "type": "footage",
-   "asset": "frames/curtain2/f_001.jpg",
-   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
-   "params": {
-    "frames": 75,
-    "pattern": "frames/curtain2/f_{i:03d}.jpg",
-    "zoom": [
-     1,
-     1
-    ]
-   }
-  },
-  {
-   "a": 14.5,
+   "a": 17.4,
    "asset": "frames/earth/f_001.jpg",
-   "b": 16.0,
+   "b": 19.3,
    "id": "S04-iss",
    "params": {
     "frames": 57,
@@ -392,15 +967,19 @@
     "zoom": [
      1,
      1
+    ],
+    "srcRange": [
+     0,
+     1.9
     ]
    },
    "type": "footage",
    "credit": "视频 NASA SVS · 公有领域"
   },
   {
-   "a": 16.0,
-   "b": 19.0,
-   "id": "S05a-magnetosphere",
+   "a": 19.3,
+   "b": 26.0,
+   "id": "S05-magnetosphere",
    "params": {
     "earthAsset": "assets/earth_900.jpg",
     "earthLabel": "地球",
@@ -415,58 +994,9 @@
    "credit": "地球 NASA/Apollo 17 · 公有领域"
   },
   {
-   "id": "S05f-spruce",
-   "a": 19.0,
-   "b": 21.5,
-   "type": "footage",
-   "asset": "frames/spruce/f_001.jpg",
-   "credit": "视频 HachiBoy · CC BY 4.0",
-   "params": {
-    "frames": 75,
-    "pattern": "frames/spruce/f_{i:03d}.jpg",
-    "zoom": [
-     1,
-     1
-    ]
-   }
-  },
-  {
-   "a": 21.5,
-   "b": 24.0,
-   "id": "S05b-magnetosphere",
-   "params": {
-    "earthAsset": "assets/earth_900.jpg",
-    "earthLabel": "地球",
-    "fieldLabel": "磁层",
-    "kind": "auroraMagnetosphere",
-    "particles": 130,
-    "seed": 11,
-    "speed": 430,
-    "streamLabel": "太阳风"
-   },
-   "type": "custom",
-   "credit": "地球 NASA/Apollo 17 · 公有领域"
-  },
-  {
-   "id": "S06f-ending",
-   "a": 24.0,
-   "b": 29.0,
-   "type": "footage",
-   "asset": "frames/ending/f_001.jpg",
-   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
-   "params": {
-    "frames": 150,
-    "pattern": "frames/ending/f_{i:03d}.jpg",
-    "zoom": [
-     1,
-     1
-    ]
-   }
-  },
-  {
-   "a": 29.0,
+   "a": 26.0,
    "asset": "assets/freeze.jpg",
-   "b": 32.0,
+   "b": 31.0,
    "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
    "id": "S06-freeze",
    "params": {
@@ -490,34 +1020,306 @@
     ]
    },
    "type": "freeze"
+  },
+  {
+   "id": "S07-reconnection",
+   "a": 31.0,
+   "b": 42.3,
+   "type": "custom",
+   "params": {
+    "kind": "reconnection",
+    "labels": [
+     "太阳风",
+     "地球",
+     "磁尾 · 储存能量"
+    ],
+    "asset": "assets/earth_900.jpg",
+    "label": "地球",
+    "streamLabel": "太阳风",
+    "tailLabel": "磁尾 · 储存能量"
+   },
+   "credit": "地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S08-burst",
+   "a": 42.3,
+   "b": 46.4,
+   "type": "custom",
+   "params": {
+    "kind": "burst",
+    "labels": [
+     "地球",
+     "能量释放"
+    ],
+    "asset": "assets/earth_900.jpg",
+    "label": "地球",
+    "burstLabel": "能量释放"
+   },
+   "credit": "地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S09-spiral",
+   "a": 46.4,
+   "b": 50.1,
+   "type": "custom",
+   "params": {
+    "kind": "spiral",
+    "labels": [
+     "电子",
+     "北磁极",
+     "地球"
+    ],
+    "asset": "assets/earth_900.jpg",
+    "label": "地球",
+    "streamLabel": "电子",
+    "poleLabel": "北磁极"
+   },
+   "credit": "地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S10-iss",
+   "a": 50.1,
+   "b": 53.9,
+   "type": "footage",
+   "asset": "frames/earth/f_001.jpg",
+   "credit": "视频 NASA SVS · 公有领域",
+   "params": {
+    "frames": 114,
+    "pattern": "frames/earth/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ],
+    "srcRange": [
+     0,
+     3.8
+    ]
+   }
+  },
+  {
+   "id": "S11-oval",
+   "a": 53.9,
+   "b": 58.5,
+   "type": "custom",
+   "params": {
+    "kind": "oval",
+    "labels": [
+     "北磁极",
+     "极光卵",
+     "地球"
+    ],
+    "expand": 0,
+    "asset": "assets/earth_900.jpg",
+    "label": "地球",
+    "poleLabel": "北磁极",
+    "ovalLabel": "极光卵"
+   },
+   "credit": "地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S12-curtain2",
+   "a": 58.5,
+   "b": 62.7,
+   "type": "footage",
+   "asset": "frames/curtain2/f_001.jpg",
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "params": {
+    "frames": 126,
+    "pattern": "frames/curtain2/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ],
+    "srcRange": [
+     0,
+     4.2
+    ]
+   }
+  },
+  {
+   "id": "S13-altitude",
+   "a": 62.7,
+   "b": 68.7,
+   "type": "custom",
+   "params": {
+    "kind": "altitude",
+    "frames": 180,
+    "pattern": "frames/altitude/f_{i:03d}.jpg",
+    "labels": [
+     "极光层",
+     "300 km",
+     "200 km",
+     "100 km",
+     "0 km"
+    ],
+    "footage": true,
+    "label": "极光层"
+   },
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "asset": "frames/altitude/f_001.jpg"
+  },
+  {
+   "id": "S14-collision",
+   "a": 68.7,
+   "b": 75.3,
+   "type": "custom",
+   "params": {
+    "kind": "excitedAtoms",
+    "labels": [
+     "电子",
+     "氧 O · 氮 N"
+    ],
+    "leftLabel": "电子",
+    "rightLabel": "氧 O · 氮 N"
+   }
+  },
+  {
+   "id": "S15-colorcard",
+   "a": 75.3,
+   "b": 84.9,
+   "type": "custom",
+   "params": {
+    "kind": "auroraColorCard",
+    "title": "颜色从哪里来",
+    "rows": [
+     [
+      "氧",
+      "100–200 km",
+      "绿色"
+     ],
+     [
+      "氧",
+      "200 km 以上",
+      "红色"
+     ],
+     [
+      "氮",
+      "高层大气",
+      "蓝色"
+     ],
+     [
+      "氮",
+      "幕布下缘",
+      "粉红"
+     ]
+    ],
+    "source": "NASA"
+   }
+  },
+  {
+   "id": "S16-curtain2",
+   "a": 84.9,
+   "b": 89.7,
+   "type": "footage",
+   "asset": "frames/curtain2/f_001.jpg",
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "params": {
+    "frames": 144,
+    "pattern": "frames/curtain2/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ],
+    "srcRange": [
+     0,
+     4.8
+    ]
+   }
+  },
+  {
+   "id": "S17-curtain2",
+   "a": 89.7,
+   "b": 97.3,
+   "type": "footage",
+   "asset": "frames/curtain2/f_001.jpg",
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "params": {
+    "frames": 228,
+    "pattern": "frames/curtain2/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ],
+    "srcRange": [
+     0,
+     7.6
+    ]
+   }
+  },
+  {
+   "id": "S18-spruce",
+   "a": 97.3,
+   "b": 103.0,
+   "type": "footage",
+   "asset": "frames/spruce/f_001.jpg",
+   "credit": "视频 HachiBoy · CC BY 4.0",
+   "params": {
+    "frames": 171,
+    "pattern": "frames/spruce/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "id": "S19-oval-expand",
+   "a": 103.0,
+   "b": 108.4,
+   "type": "custom",
+   "params": {
+    "kind": "oval",
+    "labels": [
+     "北磁极",
+     "极光卵",
+     "地球"
+    ],
+    "expand": 1,
+    "asset": "assets/earth_900.jpg",
+    "label": "地球",
+    "poleLabel": "北磁极",
+    "ovalLabel": "极光卵"
+   },
+   "credit": "地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S20-ending",
+   "a": 108.4,
+   "b": 120.0,
+   "type": "custom",
+   "params": {
+    "kind": "auroraEnding",
+    "frames": 348,
+    "pattern": "frames/ending/f_{i:03d}.jpg",
+    "titleZh": "极光，是地球大气自己在发光",
+    "titleEn": "The Aurora: Earth's Air, Lit From Within",
+    "footage": true,
+    "credits": "素材：Harriniva Hotels & Safaris（CC BY 3.0）· NASA（公有领域）· HachiBoy（CC BY 4.0）"
+   },
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "asset": "frames/ending/f_001.jpg"
   }
  ],
  "version": 1,
  "voice": {
-  "_comment": "复用原配音文件audio/vo/P1.wav、P2.wav（Kokoro bm_george语速1.12），起点与原mix一致；P2在32秒处随样片截断。",
   "starts": {
    "P1": 0.4,
-   "P2": 17.7
-  },
-  "clips": {
-   "P2": 14.3
+   "P2": 17.7,
+   "P3": 53.9,
+   "P4": 75.3,
+   "P5": 108.4
   },
   "noCaption": [
    {
     "line": "P1",
     "startWord": 0,
     "endWord": 10
-   },
-   {
-    "line": "P2",
-    "startWord": 35,
-    "endWord": 94
    }
   ]
  },
  "_compiled": {
   "by": "tools/cn.py validate（lib/timeline.mjs compileCaptions）",
-  "wordsSha256": "67d9e828fcf669921aea66869430978942f34aaa2eed0ddca6d6d7cc8c52a900",
-  "captionCount": 12
+  "wordsSha256": "eac0445f2fe0c5c132e6fd3fb96fd7482dda15ac6d9ad1d264d3f231d28e37d6",
+  "captionCount": 35
  }
 }
