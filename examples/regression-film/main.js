@@ -53,8 +53,8 @@ window.registerShot = registerShot;
     if (!/Failed to fetch|404|dynamically imported/.test(String(e.message))) throw e;
   }
   const canvas = document.getElementById('out');
-  canvas.width = film.meta?.width || 1920;
-  canvas.height = film.meta?.height || 1080;
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
   const engine = lib.createEngine(canvas, film, { customShots, registerShot, baseURL: location.href });
   const dur = film.meta?.dur || Math.max(...film.shots.map(s => s.b));
   window.DUR = T1 != null ? T1 - T0 : dur;

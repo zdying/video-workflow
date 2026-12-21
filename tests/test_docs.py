@@ -34,7 +34,7 @@ CORE_OWNERS = {
     "1800Hz": STEPS[3],
     "whoosh": STEPS[3],
     "0.82": STEPS[3],
-    "960×540": STEPS[4],
+    "640×360": STEPS[4],
     "poster.jpg": STEPS[4],
     "−14 LUFS": STEPS[4],
 }

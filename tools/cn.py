@@ -1105,7 +1105,7 @@ def mix_and_mux(proj, film, video_mp4, final_mp4, step, enforce_loudness=True):
     return final_mp4
 
 
-def cmd_render(proj, sample_dur=None, sample_size="960x540"):
+def cmd_render(proj, sample_dur=None, sample_size="640x360"):
     step = "sample" if sample_dur else "render"
     result = cmd_validate(proj)          # 编译+审计+配音产物，fail-closed
     require_fonts(proj, step)
@@ -1702,7 +1702,7 @@ def main(argv=None):
                            help="句间停顿增量秒（默认规范 0.15，或 film.voice.pause.add）")
         if name == "sample":
             p.add_argument("--dur", type=float, default=30.0)
-            p.add_argument("--size", default="960x540", help="样片低清尺寸（整片工程截取渲染）")
+            p.add_argument("--size", default="640x360", help="低清全片尺寸（360p，canvas 按此尺寸实际绘制）")
         if name == "check":
             p.add_argument("--file", default=None)
             p.add_argument("--expect-dur", type=float, default=None)

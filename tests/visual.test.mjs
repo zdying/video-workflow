@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createEngine, CAPTION_PARAMS, VISUAL_PARAMS, LOOKS, TRANSITIONS, FLASH_PARAMS } from '../lib/caption-news.js';
 
-function mockCanvas() {
+function mockCanvas(width = 1920, height = 1080) {
   const calls = [];
   const grad = () => ({ addColorStop: (o, c) => calls.push(['stop', o, c]) });
   const ctx = {
@@ -26,7 +26,7 @@ function mockCanvas() {
     'setTransform', 'setLineDash']) {
     ctx[m] = (...a) => calls.push([m, ...a.map(v => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))]);
   }
-  const canvas = { width: 1920, height: 1080, getContext: () => ctx };
+  const canvas = { width, height, getContext: () => ctx };
   ctx.canvas = canvas;
   const prox = new Proxy(ctx, {
     set(o, k, v) { calls.push(['set', k, typeof v === 'object' ? 'gradient' : v]); o[k] = v; return true; },
@@ -45,7 +45,7 @@ function filmWith(shots, captions = [], meta = {}) {
   }, shots, captions };
 }
 function engineFor(shots, captions, opts = {}) {
-  const { canvas, calls } = mockCanvas();
+  const { canvas, calls } = mockCanvas(opts.canvasWidth, opts.canvasHeight);
   const engine = createEngine(canvas, filmWith(shots, captions, opts.meta), {
     imageLoader: async () => ({ width: 1920, height: 1080 }),
     autoRedraw: false, ...opts.engine,
@@ -322,4 +322,15 @@ test('白闪强度上限锁定：不透明度 ≤0.30，转场帧不整幅纯白
   assert.ok(alphas.length > 0, '转场白闪应实际绘制白色覆盖');
   assert.ok(Math.max(...alphas) <= FLASH_PARAMS.alphaMax + 1e-9,
     `白闪 alpha ${Math.max(...alphas)} 不得超过上限 ${FLASH_PARAMS.alphaMax}`);
+});
+
+
+test('360p 低清按 640×360 实际绘制：1920×1080 坐标等比缩放', () => {
+  const { engine, calls } = engineFor(LEDGER_SHOT, [], {
+    canvasWidth: 640, canvasHeight: 360,
+  });
+  engine.render(1);
+  const transforms = calls.filter(c => c[0] === 'setTransform');
+  assert.ok(transforms.some(c => c[1] === 0.33 && c[4] === 0.33),
+    `应以约 1/3 缩放绘制，实际 transforms=${JSON.stringify(transforms)}`);
 });

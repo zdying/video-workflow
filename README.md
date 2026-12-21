@@ -24,7 +24,7 @@ python3 tools/cn.py contact <project> <候选图/视频...>
 python3 tools/cn.py fonts <project>
 python3 tools/cn.py validate <project>
 python3 tools/cn.py storyboard <project>
-python3 tools/cn.py sample <project> --dur <film.meta.dur> --size 960x540
+python3 tools/cn.py sample <project> --dur <film.meta.dur> --size 640x360
 python3 tools/cn.py check <project> --file <低清全片实际路径>
 python3 tools/cn.py render <project>
 python3 tools/cn.py check <project> --file <全清成片实际路径>

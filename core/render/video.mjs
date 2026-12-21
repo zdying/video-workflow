@@ -14,11 +14,13 @@ if (!(FPS > 0) || !Number.isInteger(WK) || WK < 1) { console.error('bad --fps / 
 // 直接调渲染层也必须先过 lib/timeline.mjs validateFilm，且字幕须已编译（带 t0/t1+clause，
 // clause-only 会被引擎静默丢弃）。无 film.json 的通用 demo 不受影响。
 // 完整审计（words/覆盖率/配音新鲜度）仍在 tools/cn.py validate；此处堵直调绕过。
+let captionNews = false;
 {
   const filmParam = new URLSearchParams(Q).get('film');
   const filmPath = path.join(dir, filmParam || 'film.json');
   const libPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../lib/timeline.mjs');
   if (fs.existsSync(filmPath) && fs.existsSync(libPath)) {
+    captionNews = true;
     try {
       const { validateFilm } = await import(libPath);
       const film = JSON.parse(fs.readFileSync(filmPath, 'utf8'));
@@ -82,6 +84,17 @@ let abort = null;   // a worker found the WebGL context lost: every worker stops
 try { await Promise.all([...Array(WK)].map(async (_, w) => {
   const a = w * per, b = Math.min(TOTAL, a + per); if (a >= b) return;
   const { browser, page } = w === 0 ? probe : await openDemo(dir, { w: W, h: H, q: Q });
+  if (captionNews) {
+    // 低清必须真按目标尺寸绘制：旧工程 main.js 可能把 canvas 写死 1920×1080，
+    // 只靠 viewport 缩小会先画满 1080p 再截图压缩。共享库 draw() 每帧按
+    // canvas 实际尺寸缩放 1920×1080 坐标，故渲染前把 #out 对齐 viewport。
+    await page.evaluate(() => {
+      const c = document.getElementById('out');
+      if (c && (c.width !== innerWidth || c.height !== innerHeight)) {
+        c.width = innerWidth; c.height = innerHeight;
+      }
+    });
+  }
   // cwd set to the segment directory with relative filenames: that way ffmpeg won't read characters such as # ? in the path as protocol syntax
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', `seg_${w}.mp4`], { cwd: segDir, stdio: ['pipe', 'inherit', 'inherit'] });
