@@ -135,7 +135,9 @@ PY
 fi
 
 echo "== 总占用 =="
-du -sh assets/fonts core/tts core/audio/instruments node_modules .venv 2>/dev/null
+for d in assets/fonts core/tts core/audio/instruments node_modules .venv; do
+  [ -e "$d" ] && du -sh "$d"
+done
 du -sh "$ROOT" | sed 's/^/技能目录合计 /'
 if [ -n "$CHECK_ONLY" ] && [ "$MISSING" = 1 ]; then
   echo "有缺失：运行 sh scripts/resources.sh 一次性补齐必需包（可选包加 --sampler/--hdri）"; exit 1

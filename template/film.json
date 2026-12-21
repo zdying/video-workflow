@@ -187,7 +187,7 @@
    "clause": {
     "line": "L01",
     "startWord": 0,
-    "endWord": 6
+    "endWord": 7
    },
    "zh": "先说结论|这条河少了{三成水}",
    "en": "The bottom line first: a one-line hook."
@@ -207,7 +207,7 @@
    "clause": {
     "line": "L03",
     "startWord": 0,
-    "endWord": 7
+    "endWord": 6
    },
    "zh": "账本上|入海水量只剩{300}",
    "en": "On the ledger, the total is 300."
@@ -316,10 +316,10 @@
  "voice": {
   "_comment": "配音行起始时刻，与 audio/lines.json 对应；词级时码由 ASR 生成后编译字幕。",
   "starts": {
-   "L01": 0.2,
+   "L01": 0.1,
    "L02": 2.7,
-   "L03": 6.2,
-   "L04": 8.7,
+   "L03": 6.1,
+   "L04": 8.8,
    "L05": 12.2,
    "L06": 14.7
   }

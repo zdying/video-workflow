@@ -801,11 +801,21 @@ def render_range(proj, film, a, b, out_mp4, step, size=None):
     未支持时靠 write_back_compiled 回写的 film.json 保证时码一致）。"""
     require_core(step, "video.mjs")
     fps = (film.get("meta") or {}).get("fps", 30)
-    cmd = ["node", SKILL / "core/render/video.mjs", proj, "--fps", fps,
-           "--workers", os.environ.get("WORKERS", "3"),
-           "--q", f"t0={a}&t1={b}&film={COMPILED_NAME}", "--out", out_mp4]
-    if size: cmd += ["--size", size]
-    run(cmd, step, cwd=SKILL)
+    workers = os.environ.get("WORKERS", "3")
+    def _cmd(w):
+        c = ["node", SKILL / "core/render/video.mjs", proj, "--fps", fps,
+             "--workers", w,
+             "--q", f"t0={a}&t1={b}&film={COMPILED_NAME}", "--out", out_mp4]
+        if size: c += ["--size", size]
+        return c
+    try:
+        run(_cmd(workers), step, cwd=SKILL)
+    except StepError:
+        # 多进程渲染在部分机器上浏览器崩溃（Target crashed）：自动降级单进程重试一次
+        if str(workers) == "1":
+            raise
+        log(step, f"渲染 workers={workers} 失败，自动降级 workers=1 重试")
+        run(_cmd("1"), step, cwd=SKILL)
 
 
 def write_srt(proj, compiled_film, dest):

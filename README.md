@@ -10,10 +10,18 @@ sh scripts/setup.sh resources  # 克隆后一次下载必需公共资源（模�
 # 可选包默认不下载：采样配乐经用户确认后 sh scripts/setup.sh resources --sampler（5库约1.4GB）；hdri 用 --hdri
 # 公共资源只下一次，后续直接用；每支视频只下载选题专属素材。
 
-# 3. 新建一支片子工程（从模板复制）
+# 2. 先跑自包含示例验证流水线（任选其一，prepare 生成帧序列+配音+字体并 validate）
+sh examples/regression-film/prepare.sh
+python3 tools/cn.py sample examples/regression-film --dur 8
+# 极光整片示例同理：sh examples/rebuild-aurora/prepare.sh 后 sample --dur 8
+
+# 3. 新建一支片子工程（从模板复制），填 film.json 与 audio/lines.json，
+#    自备 frames/ 帧序列与 assets/ 素材（模板路径为占位，登记见工程 SOURCES.md）
 python3 tools/cn.py new ~/workspace/<film-name>
 
-# 4. 校验、字体、配音、分镜、样片、整片、自检
+# 4. 配音（生成 wav+词级时码）→ 字体子集 → 校验 → 分镜 → 样片 → 整片/自检
+python3 tools/cn.py voice <project>
+python3 tools/cn.py fonts <project>
 python3 tools/cn.py validate <project>
 python3 tools/cn.py storyboard <project>
 python3 tools/cn.py sample <project>
@@ -32,7 +40,7 @@ python3 tools/cn.py all <project>
 | `template/` | 新片模板工程 |
 | `tools/` | 一条命令构建与自检（`cn.py`） |
 | `tests/` | 自动测试与回归 |
-| `examples/` | 可实际渲染的回归示例工程 |
+| `examples/` | 自包含示例工程（prepare.sh 重建后可渲染） |
 | `docs/` | 规格、接口契约、组件说明 |
 | `scripts/` | 安装、公共资源下载与检查 |
 
@@ -43,7 +51,7 @@ python3 tools/cn.py all <project>
 ## 测试
 
 ```sh
-node --test tests/
+node --test "tests/*.test.mjs"
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 

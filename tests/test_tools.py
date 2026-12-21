@@ -163,7 +163,9 @@ class TestCnCli(unittest.TestCase):
             lines = json.loads((proj / "audio/lines.json").read_text(encoding="utf-8"))
             words, wavs = {}, {}
             for line in lines:
-                toks = line["text"].replace(":", " ").replace(".", " ").split()
+                # 按真实 ASR 切分造词表：one-line 拆 two tokens、three hundred 识别为 300 一 token
+                text = line["text"].replace("one-line", "one -line").replace("three hundred", "300")
+                toks = text.replace(":", " ").replace(".", " ").split()
                 words[line["id"]] = [[t, round(i * 0.25, 2), round(i * 0.25 + 0.3, 2)]
                                      for i, t in enumerate(toks)]
                 dur = len(toks) * 0.25 + 0.2

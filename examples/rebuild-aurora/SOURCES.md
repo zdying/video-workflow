@@ -1,7 +1,7 @@
 # 素材登记（32 秒样片用到的 4 项）
 
-原始文件在 `~/workspace/aurora-formation/raw/`，派生帧序列/静态图经 link-assets.sh 软链引用，
-不复制进技能包。完整登记（6 项含未用 spruce/iceland）见原工程 SOURCES.jsonl。
+派生帧序列打包在 `assets/seq/*.mp4`、静态图实体在 `assets/`，随仓库分发；
+`prepare.sh` 解包再生帧序列，不依赖技能目录外文件。
 
 | 素材 | 派生文件 | 来源/作者 | 许可证 | 用途 |
 |---|---|---|---|---|
@@ -12,4 +12,4 @@
 | earth 阿波罗 17 地球图 | assets/earth_900.jpg | NASA/Apollo 17 crew | 公有领域 | S03/S05 地球圆盘 |
 
 帧序列均为 1440×810、原 12fps 播放，放大 1.33× 到 1920×1080（风格上限 1.5× 内）；
-link-assets.sh 展开为 30fps 索引软链以适配 lib footage 按 meta.fps 取帧。
+prepare.sh 展开为 30fps 索引帧以适配 lib footage 按 meta.fps 取帧。

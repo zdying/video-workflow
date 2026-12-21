@@ -20,3 +20,7 @@ template/out/*
 *.wav
 *.mp3
 .DS_Store
+
+# 极光示例素材派生包（非成片，prepare.sh 解包再生帧序列）
+!examples/rebuild-aurora/assets/seq/*.mp4
+examples/*/film.compiled.json

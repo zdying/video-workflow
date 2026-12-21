@@ -1,1 +1,40 @@
-[{"asr":"The bottom line: this river lost 30% of its water in a year.","id":"L01","speed":1.12,"text":"The bottom line: this river lost thirty percent of its water in a year.","voice":"bm_george"},{"id":"L02","speed":1.12,"text":"The channel is half as wide as a decade ago.","voice":"bm_george"},{"asr":"On the ledger, only 60 reaches the sea.","id":"L03","speed":1.12,"text":"On the ledger, only sixty reaches the sea.","voice":"bm_george"},{"id":"L04","speed":1.12,"text":"Water is taken all along the route.","voice":"bm_george"},{"id":"L05","speed":1.12,"text":"The dispatch order sets an ecological flow floor.","voice":"bm_george"},{"id":"L06","speed":1.12,"text":"Count the water, keep the river.","voice":"bm_george"}]
+[
+ {
+  "id": "L01",
+  "speed": 1.12,
+  "voice": "bm_george",
+  "text": "This river lost thirty percent of its water.",
+  "asr": "This river lost 30% of its water."
+ },
+ {
+  "id": "L02",
+  "speed": 1.12,
+  "voice": "bm_george",
+  "text": "The channel is half as wide now."
+ },
+ {
+  "id": "L03",
+  "speed": 1.12,
+  "voice": "bm_george",
+  "text": "Only sixty reaches the ocean.",
+  "asr": "Only 60 reaches the ocean."
+ },
+ {
+  "id": "L04",
+  "speed": 1.12,
+  "voice": "bm_george",
+  "text": "Water is taken along the route."
+ },
+ {
+  "id": "L05",
+  "speed": 1.12,
+  "voice": "bm_george",
+  "text": "The order sets a flow floor."
+ },
+ {
+  "id": "L06",
+  "speed": 1.12,
+  "voice": "bm_george",
+  "text": "Count the water, keep the river."
+ }
+]
