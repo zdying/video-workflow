@@ -537,3 +537,141 @@ class TestGatesAndMux(unittest.TestCase):
             r = run_cn("check", proj, "--file", "out/film.mp4")
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("时长", r.stdout + r.stderr)
+
+
+def make_video(path, vf, dur=1.0, audio=True):
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+           "-i", f"color=c=0x808080:s=320x180:r=30:d={dur}"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]
+    if vf:
+        cmd += ["-vf", vf]
+    cmd += ["-t", str(dur), "-c:v", "libx264", "-pix_fmt", "yuv420p"]
+    if audio:
+        cmd += ["-c:a", "aac", "-shortest"]
+    cmd += [str(path)]
+    subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+
+
+class TestBlackFlickerPauseTiming(unittest.TestCase):
+    def test_pause_boundary_exact_threshold_adds_over_does_not(self):
+        # 间隔恰 0.5s 加 0.15；>0.5s 不加；平移累积到后续行
+        starts = {"L01": 0.0, "L02": 1.5, "L03": 3.01, "L04": 4.2}
+        bounds = {k: (0.0, 1.0) for k in starts}  # 每行末词 1.0s 结束
+        new, adj = cn.apply_sentence_pauses(starts, bounds, list(starts))
+        # L01→L02 间隔 0.5 加 → L02=1.65；L02 末 2.65→L03 3.16 间隔 0.51 不加；
+        # L03 末 4.16→L04 4.35 间隔 0.19 加 → L04=4.5
+        self.assertEqual(new, {"L01": 0.0, "L02": 1.65, "L03": 3.16, "L04": 4.5})
+        self.assertEqual([a["before"] for a in adj], ["L02", "L04"])
+
+    def test_pause_apply_idempotent_and_param_change(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            film["meta"]["dur"] = 30
+            film["voice"]["starts"] = {"L01": 0.0, "L02": 4.0, "L03": 8.0}
+            (proj / "film.json").write_text(json.dumps(film), encoding="utf-8")
+            lines = json.loads((proj / "audio/lines.json").read_text(encoding="utf-8"))
+            words = json.loads((proj / "audio/vo/words.json").read_text(encoding="utf-8"))
+            # L01 末词 3.5→L02 首词 4.0 间隔 0.5 加；L02 末 7.65→L03 8.15 间隔 0.5 加
+            cn.apply_voice_pauses(proj, lines, words)
+            once = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual(once["voice"]["starts"],
+                             {"L01": 0.0, "L02": 4.15, "L03": 8.3})
+            cn.apply_voice_pauses(proj, lines, words)  # 重跑不叠加
+            twice = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual(twice["voice"]["starts"], once["voice"]["starts"])
+            cn.apply_voice_pauses(proj, lines, words, pause_add=0.3)  # 改参从基准重算
+            changed = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual(changed["voice"]["starts"],
+                             {"L01": 0.0, "L02": 4.3, "L03": 8.6})
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_one_black_frame_detected_dark_scene_not(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            make_video(td / "one.mp4",
+                       "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='eq(n,15)'")
+            bad, _ = cn.detect_black_frames(cn.frame_luma_series(td / "one.mp4"))
+            self.assertEqual(len(bad), 1)
+            self.assertAlmostEqual(bad[0]["t"], 0.5, places=2)
+            # 暗场景：深蓝底 + 亮点（星空类）不误报
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "color=c=0x0a1020:s=320x180:r=30:d=1",
+                            "-vf", "drawbox=x=10:y=10:w=2:h=2:color=white:t=fill,"
+                                   "drawbox=x=100:y=50:w=3:h=3:color=0x8899bb:t=fill",
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                            str(td / "dark.mp4")],
+                           check=True, capture_output=True, timeout=60)
+            bad, _ = cn.detect_black_frames(cn.frame_luma_series(td / "dark.mp4"))
+            self.assertEqual(bad, [])
+            # 声明区间放行
+            frames = cn.frame_luma_series(td / "one.mp4")
+            bad, declared = cn.detect_black_frames(
+                frames, [{"a": 0.5, "b": 0.6, "reason": "有意黑场"}])
+            self.assertEqual((bad, declared), ([], 1))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_declared_range_format_validated(self):
+        film = valid_film(); film["blackFrames"] = [{"a": 1, "b": 0.5}]
+        with self.assertRaises(cn.StepError):
+            cn.declared_ranges(film, "blackFrames")
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_flicker_detected_normal_motion_not(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            # 曝光振荡：亮度逐帧交替 ±
+            make_video(td / "flick.mp4",
+                       "eq=brightness='if(mod(n,2),0.06,-0.06)':eval=frame", dur=2.0)
+            events = cn.detect_flicker(cn.frame_luma_series(td / "flick.mp4"))
+            self.assertTrue(events, "交替亮度应检出闪烁")
+            # 正常动态：运动图案（testsrc2）整幅均值不反向跳回
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "testsrc2=s=320x180:r=30:d=2",
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                            str(td / "move.mp4")],
+                           check=True, capture_output=True, timeout=60)
+            self.assertEqual(cn.detect_flicker(cn.frame_luma_series(td / "move.mp4")), [])
+            # 切镜式持续跳变不算闪烁
+            make_video(td / "cut.mp4",
+                       "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='gte(n,30)'",
+                       dur=2.0)
+            self.assertEqual(cn.detect_flicker(cn.frame_luma_series(td / "cut.mp4")), [])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_check_one_black_frame_nonzero_and_report_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            film["meta"]["dur"] = 2
+            (proj / "film.json").write_text(json.dumps(film), encoding="utf-8")
+            (proj / "out").mkdir(exist_ok=True)
+            make_video(proj / "out/film.mp4",
+                       "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='eq(n,30)'",
+                       dur=2.0)
+            r = run_cn("check", proj, "--file", "out/film.mp4")
+            self.assertNotEqual(r.returncode, 0)
+            report = json.loads((proj / "out/check-report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["black_frame_count"], 1)
+            self.assertEqual(report["frames_checked"], 60)
+            self.assertIn("flicker", report)
+
+    def test_timing_log_written_and_exit_code_kept(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            r = run_cn("validate", proj)
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            lines = (proj / "out/timing-log.jsonl").read_text(encoding="utf-8").strip().splitlines()
+            rec = json.loads(lines[-1])
+            self.assertEqual(rec["command"], "validate")
+            self.assertEqual(rec["status"], "ok")
+            self.assertEqual(rec["exit_code"], 0)
+            self.assertGreaterEqual(rec["duration_s"], 0)
+            self.assertTrue(rec["substeps"], "应有子步骤计时")
+            r2 = run_cn("check", proj)  # 无成片失败，退出码与日志都保留
+            self.assertNotEqual(r2.returncode, 0)
+            rec2 = json.loads((proj / "out/timing-log.jsonl")
+                              .read_text(encoding="utf-8").strip().splitlines()[-1])
+            self.assertEqual((rec2["command"], rec2["status"], rec2["exit_code"]),
+                             ("check", "failed", 1))

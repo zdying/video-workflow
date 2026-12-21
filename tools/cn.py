@@ -15,7 +15,9 @@
   render <project>     分段渲染（指纹缓存）+ 混音 + mux + srt + 封面 poster.jpg
   cover <project>      单独产封面 out/poster.jpg（still 抽帧 + 标题叠加）
   srt <project>        由编译字幕产 srt（条数与 captions 一致性校验）
-  check <project>      逐秒帧/黑帧/静默/响度/时长检测；有 issues 非零退出
+  check <project>      逐秒帧/逐帧纯黑/闪烁/静默/响度/时长检测；有 issues 非零退出
+  flicker <project>    素材帧间亮度跳变（闪烁）检测；--file 指定素材，
+                       未指定时扫镜头表引用的视频素材；检出非零退出
   all <project>        fonts → voice → validate → storyboard → render → check
                        （任一步失败非零退出，不报「全部完成」）
 
@@ -39,7 +41,7 @@ all/storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。
           WORKERS 渲染并行数（默认 3）。
 失败时非零退出并说明哪一步失败。
 """
-import argparse, copy, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, contextlib, copy, datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import urllib.parse, urllib.request, wave
 from pathlib import Path
 
@@ -58,6 +60,20 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML,
 ASSET_KEYS = {"asset", "frames", "bgAsset", "bgFrames", "sunAsset", "earthAsset",
               "image", "photo", "src", "still", "poster"}
 COMPILED_NAME = "film.compiled.json"
+# 配音句间停顿规范：可听句间间隔 ≤0.5s 加 0.15s，>0.5s 不加（voice --pause-* 可调）。
+PAUSE_THRESHOLD_S = 0.5
+PAUSE_ADD_S = 0.15
+# 逐帧纯黑判定（signalstats 亮度 0–255，有限范围黑=16、全范围黑=0）：
+# 整幅纯黑 YAVG≤20 且 YMAX≤24；暗场景（星空/夜景）有亮点或底亮，
+# YMAX 或 YAVG 明显更高，不误报。有意黑场须 film.blackFrames 显式声明。
+BLACK_YAVG_MAX = 20.0
+BLACK_YMAX_MAX = 24.0
+# 闪烁判定：整幅平均亮度短时跳变后反向跳回（曝光振荡），两腿均在
+# 10–45（0–255）之间，反转间隔 ≤4 帧；持续变化（切镜/渐变/主体运动）
+# 与设计白闪/高亮扫过的大跳变（>45）不算，见 detect_flicker。
+FLICKER_MIN_JUMP = 10.0
+FLICKER_MAX_JUMP = 45.0
+FLICKER_MAX_RETURN_FRAMES = 4
 
 
 class StepError(Exception):
@@ -68,12 +84,68 @@ class StepError(Exception):
 def log(step, msg): print(f"[{step}] {msg}", flush=True)
 
 
+# ---------------------------------------------------------------- 计时
+# 每次 cn.py 调用自动记时：子命令总耗时 + 子步骤（外部命令与显式阶段），
+# 追加写 <project>/out/timing-log.jsonl（一行一条 JSON）。不改变命令接口
+# 与退出码；写日志失败只警告，不影响制作结果。
+_TIMING = {"t0": None, "substeps": []}
+
+
+def _timing_record(name, started, dur):
+    if _TIMING["t0"] is None:
+        return
+    _TIMING["substeps"].append({
+        "name": name,
+        "offset_s": round(started - _TIMING["t0"], 3),
+        "duration_s": round(dur, 3),
+    })
+
+
+@contextlib.contextmanager
+def timing_step(name):
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        _timing_record(name, started, time.monotonic() - started)
+
+
+def write_timing_log(proj, command, argv, started_wall, started_mono, status, exit_code):
+    """追加一条计时记录到 <proj>/out/timing-log.jsonl；失败只警告。"""
+    try:
+        out = Path(proj) / "out"
+        out.mkdir(parents=True, exist_ok=True)
+        rec = {
+            "command": command,
+            "argv": [str(a) for a in argv],
+            "started_at": started_wall.isoformat(timespec="seconds"),
+            "ended_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "duration_s": round(time.monotonic() - started_mono, 3),
+            "status": status,
+            "exit_code": exit_code,
+            "substeps": _TIMING["substeps"],
+        }
+        with open(out / "timing-log.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        log("timing", f"{command} 耗时 {rec['duration_s']}s（{status}），"
+                      f"记录 → {out / 'timing-log.jsonl'}")
+        return rec
+    except Exception as ex:  # 计时不许拖垮制作命令
+        print(f"[timing] 警告: 计时日志写入失败（不影响命令结果）: {ex}", file=sys.stderr)
+        return None
+
+
 def run(cmd, step, cwd=None, env=None, capture=False):
     log(step, "$ " + " ".join(str(c) for c in cmd))
     e = dict(os.environ); e.update(env or {})
     e.setdefault("LIB", str(SKILL)); e.setdefault("CN_SKILL", str(SKILL))
-    r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=e,
-                       capture_output=capture, text=True)
+    started = time.monotonic()
+    try:
+        r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=e,
+                           capture_output=capture, text=True)
+    finally:
+        _timing_record(f"{step}:{Path(str(cmd[0])).name}", started,
+                       time.monotonic() - started)
     if r.returncode != 0:
         tail = (r.stderr or r.stdout or "").strip().splitlines()[-5:] if capture else []
         raise StepError(step, f"命令失败（exit {r.returncode}）: {' '.join(str(c) for c in cmd)}"
@@ -207,6 +279,12 @@ def check_voice_products(proj, film, lines, step="validate"):
     if set(starts) != set(line_ids):
         raise StepError(step, f"film.voice.starts 行集合 {sorted(starts)} 与 audio/lines.json {line_ids} 不一致"
                         "（starts 须与实际混音行一一对应，不多不少）")
+    pause = voice.get("pause")
+    if pause is not None:
+        if not isinstance(pause, dict) or \
+                any(not isinstance(pause.get(k, 0), (int, float)) or pause.get(k, 0) < 0
+                    for k in ("threshold", "add")):
+            raise StepError(step, "film.voice.pause 须为 {threshold:≥0, add:≥0}（句间停顿参数）")
     vo = proj / "audio/vo"
     wav_durs, full_wav_durs = {}, {}
     prev_end, prev_id = 0.0, None
@@ -334,9 +412,11 @@ def timeline_bridge(film, words, starts):
         "console.log(JSON.stringify({validate:v,compiledCaptions:compiled,"
         "compileError,timingErrors:timing}));});"
     )
+    started = time.monotonic()
     r = subprocess.run(["node", "--input-type=module", "-e", script],
                        input=json.dumps(payload, ensure_ascii=False),
                        capture_output=True, text=True)
+    _timing_record("validate:timeline", started, time.monotonic() - started)
     if r.returncode != 0:
         raise StepError("validate", "lib/timeline.mjs 调用失败（不回退弱校验）: "
                         + (r.stderr or r.stdout).strip()[:500])
@@ -669,7 +749,91 @@ def normalize_words_file(words_p):
     return changed
 
 
-def cmd_voice(proj, force=False, asr=True):
+def apply_sentence_pauses(starts, bounds, line_ids,
+                          threshold=PAUSE_THRESHOLD_S, add=PAUSE_ADD_S):
+    """句间停顿规则（纯函数）：相邻配音行可听间隔（上一行末词结束 →
+    下一行首词开口，含 starts）≤threshold 时，该行及其后所有行整体后移 add；
+    >threshold 不加。整段连贯朗读不变，只平移 starts，词级时码随 starts
+    同步平移、字幕编译自动跟随。返回 (新 starts, adjustments 列表)。"""
+    if not isinstance(threshold, (int, float)) or threshold < 0:
+        raise StepError("voice", f"停顿阈值 pause threshold={threshold} 非法（须为 ≥0 秒数）")
+    if not isinstance(add, (int, float)) or add < 0:
+        raise StepError("voice", f"停顿增量 pause add={add} 非法（须为 ≥0 秒数）")
+    new_starts, adjustments, shift = {}, [], 0.0
+    prev_id = prev_end = None
+    for lid in line_ids:
+        first, last = bounds[lid]
+        if prev_id is not None:
+            gap = (starts[lid] + shift + first) - prev_end
+            if gap <= threshold + 1e-9:  # 恰等于阈值也加
+                shift = round(shift + add, 6)
+                adjustments.append({"after": prev_id, "before": lid,
+                                    "gap_s": round(gap, 3), "added_s": add})
+        new_starts[lid] = round(starts[lid] + shift, 3)
+        prev_id, prev_end = lid, new_starts[lid] + last
+    return new_starts, adjustments
+
+
+def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None):
+    """按停顿规则平移 film.voice.starts 并写回 film.json（幂等）。
+
+    参数来源：CLI --pause-threshold/--pause-add > film.voice.pause{threshold,add}
+    > 规范默认 0.5/0.15。应用记录写 voice.pauseApplied（含 baseStarts）：
+    starts 未被手改时重跑不重复叠加；参数变化时从 baseStarts 重算；
+    starts 被手改则以手改值为新基准。平移后超出片长报错且不写回。"""
+    film_p = proj / "film.json"
+    if not film_p.exists():
+        log("voice", "无 film.json，跳过句间停顿平移（starts 就绪后重跑 voice 生效）")
+        return None
+    film = load_film(proj)
+    voice = film.get("voice") or {}
+    starts = voice.get("starts")
+    line_ids = [l["id"] for l in lines]
+    if not isinstance(starts, dict) or set(starts) != set(line_ids):
+        log("voice", "警告: film.voice.starts 缺失或与 lines 不一致，跳过句间停顿平移"
+                     "（填好 starts 后重跑 cn.py voice）")
+        return None
+    declared = voice.get("pause") or {}
+    if not isinstance(declared, dict):
+        raise StepError("voice", "film.voice.pause 须为 {threshold,add} 对象")
+    threshold = pause_threshold if pause_threshold is not None \
+        else declared.get("threshold", PAUSE_THRESHOLD_S)
+    add = pause_add if pause_add is not None else declared.get("add", PAUSE_ADD_S)
+    bounds = {}
+    for lid in line_ids:
+        ws = words.get(lid) or []
+        if ws:
+            bounds[lid] = (float(ws[0][1]), float(ws[-1][2]))
+        else:
+            bounds[lid] = (0.0, wav_duration(proj / f"audio/vo/{lid}.wav") or 0.0)
+    applied = voice.get("pauseApplied") or {}
+    if applied.get("starts") == starts and applied.get("threshold") == threshold \
+            and applied.get("add") == add:
+        log("voice", f"句间停顿已应用（≤{threshold}s 加 {add}s），starts 未变，不重复叠加")
+        return applied
+    base = applied.get("baseStarts") if applied.get("starts") == starts else starts
+    if not isinstance(base, dict) or set(base) != set(line_ids):
+        base = starts
+    new_starts, adjustments = apply_sentence_pauses(base, bounds, line_ids, threshold, add)
+    dur = (film.get("meta") or {}).get("dur")
+    if isinstance(dur, (int, float)):
+        for lid in line_ids:
+            end = new_starts[lid] + (wav_duration(proj / f"audio/vo/{lid}.wav") or 0)
+            if end > dur + 0.05:
+                raise StepError("voice", f"句间停顿平移后配音行 {lid} 结束 {end:.2f}s 超出片长 {dur}s，"
+                                "未写回 starts：调片长/starts 或 --pause-add 后重跑")
+    voice["starts"] = new_starts
+    voice["pauseApplied"] = {"threshold": threshold, "add": add,
+                             "baseStarts": base, "starts": new_starts,
+                             "adjustments": adjustments}
+    film["voice"] = voice
+    atomic_write_json(film_p, film)
+    log("voice", f"句间停顿：间隔 ≤{threshold}s 加 {add}s，共 {len(adjustments)} 处"
+                 f"（{adjustments or '无'}），starts 已平移写回 film.json")
+    return voice["pauseApplied"]
+
+
+def cmd_voice(proj, force=False, asr=True, pause_threshold=None, pause_add=None):
     """生成配音并 ASR 转写核对：产出 audio/vo/<id>.wav + dur.json + words.json，
     并写 voice-manifest.json 绑定 wav/words/lines 哈希（validate 据此核新鲜度）。
     --no-asr 已禁用：无词级时码不许进入校验/渲染。"""
@@ -714,6 +878,10 @@ def cmd_voice(proj, force=False, asr=True):
     if not words_p.exists():
         raise StepError("voice", "转写核对未产出 audio/vo/words.json（词级时码）")
     normalize_words_file(words_p)
+    with timing_step("voice:pauses"):
+        apply_voice_pauses(proj, lines,
+                           json.loads(words_p.read_text(encoding="utf-8")),
+                           pause_threshold, pause_add)
     manifest = {
         "version": 1,
         "generatedAt": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -934,14 +1102,15 @@ def cmd_render(proj, sample_dur=None, sample_size="960x540"):
         if not ranges:
             raise StepError(step, "shots 为空")
     segs = []
-    for a, b in ranges:
+    for a, b in ranges:  # 每段渲染子步骤计时（缓存命中也记）
         fp = fingerprint(proj, compiled, a, b)
         seg = cache / f"seg-{a:.2f}-{b:.2f}-{sample_size if sample_dur else 'full'}-{fp}.mp4"
         if seg.exists() and seg.stat().st_size > 0:
             log(step, f"缓存命中 {a:.2f}-{b:.2f}s ({fp})")
         else:
             tmp = cache / f".tmp-{fp}.mp4"
-            render_range(proj, compiled, a, b, tmp, step, size=sample_size if sample_dur else None)
+            with timing_step(f"{step}:segment {a:.2f}-{b:.2f}s"):
+                render_range(proj, compiled, a, b, tmp, step, size=sample_size if sample_dur else None)
             tmp.rename(seg)
             log(step, f"已渲染 {a:.2f}-{b:.2f}s ({fp})")
         segs.append(seg)
@@ -957,8 +1126,9 @@ def cmd_render(proj, sample_dur=None, sample_size="960x540"):
              "-i", lst, "-c", "copy", video_mp4], step)
     final = versioned(out / f"{base}.mp4")
     try:
-        mix_and_mux(proj, compiled, video_mp4, final, step,
-                    enforce_loudness=sample_dur is None)
+        with timing_step(f"{step}:mix+mux"):
+            mix_and_mux(proj, compiled, video_mp4, final, step,
+                        enforce_loudness=sample_dur is None)
     finally:
         video_mp4.unlink(missing_ok=True)
     srt = write_srt(proj, compiled, final.with_suffix(".srt"))
@@ -1161,6 +1331,138 @@ def select_check_file(proj, film, file=None):
     return cands[0][1]
 
 
+def frame_luma_series(path, step="check"):
+    """逐帧亮度统计：ffmpeg signalstats 逐帧 YAVG/YMAX（0–255）。
+    返回 [{frame, t, yavg, ymax}]；读不出帧直接报错（不静默跳过检测）。"""
+    started = time.monotonic()
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path),
+                        "-vf", "signalstats,metadata=print", "-an", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    _timing_record(f"{step}:signalstats", started, time.monotonic() - started)
+    frames, cur = [], None
+    for line in r.stderr.splitlines():
+        m = re.search(r"frame:(\d+)\s+pts:\S+\s+pts_time:([\d.]+)", line)
+        if m:
+            cur = {"frame": int(m.group(1)), "t": float(m.group(2))}
+            frames.append(cur)
+            continue
+        m = re.search(r"lavfi\.signalstats\.(YAVG|YMAX)=([\d.]+)", line)
+        if m and cur is not None:
+            cur[m.group(1).lower()] = float(m.group(2))
+    frames = [f for f in frames if "yavg" in f and "ymax" in f]
+    if not frames:
+        raise StepError(step, f"逐帧亮度统计读不出帧: {path}（文件损坏或无视频轨？）"
+                              + (r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""))
+    return frames
+
+
+def declared_ranges(film, key, step="check"):
+    """显式声明区间 film[key]=[{a,b,reason}] 格式校验（黑场/闪烁放行）。
+    格式非法直接报错，不静默忽略声明。"""
+    raw = film.get(key)
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise StepError(step, f"film.{key} 须为 [{{a,b,reason}}] 数组")
+    dur = (film.get("meta") or {}).get("dur")
+    out = []
+    for i, r in enumerate(raw):
+        if not isinstance(r, dict) or not isinstance(r.get("a"), (int, float)) \
+                or not isinstance(r.get("b"), (int, float)) or r["a"] < 0 or r["b"] <= r["a"] \
+                or not str(r.get("reason", "")).strip():
+            raise StepError(step, f"film.{key}[{i}] 非法: {r}（须 {{a,b,reason}}，0≤a<b，reason 必填）")
+        if isinstance(dur, (int, float)) and r["b"] > dur + 0.05:
+            raise StepError(step, f"film.{key}[{i}] b={r['b']} 超出片长 {dur}")
+        out.append({"a": float(r["a"]), "b": float(r["b"]), "reason": str(r["reason"])})
+    return out
+
+
+def detect_black_frames(frames, declared=()):
+    """逐帧纯黑检测：一帧即报。declared 区间 [a,b) 内的黑帧为有意黑场放行。
+    返回 (未声明黑帧列表, 已声明黑帧数)。"""
+    bad, declared_count = [], 0
+    for f in frames:
+        if f["yavg"] <= BLACK_YAVG_MAX and f["ymax"] <= BLACK_YMAX_MAX:
+            if any(r["a"] - 1e-6 <= f["t"] < r["b"] - 1e-6 for r in declared):
+                declared_count += 1
+            else:
+                bad.append({"frame": f["frame"], "t": round(f["t"], 3),
+                            "yavg": f["yavg"], "ymax": f["ymax"]})
+    return bad, declared_count
+
+
+def detect_flicker(frames, boundaries=(), allow=()):
+    """整幅闪烁检测：平均亮度跳变 ≥FLICKER_MIN_JUMP 后在 ≤4 帧内反向
+    跳回 ≥同量（曝光振荡/延时闪烁）。持续变化不算：切镜（boundaries
+    ±1 帧内）、渐变、主体走动、雨雪等整幅均值变化小或不反向跳回，
+    不误报。allow 声明区间内的事件放行。相邻事件 0.5s 内合并。"""
+    ys = [f["yavg"] for f in frames]
+    events = []
+    for i in range(1, len(ys)):
+        jump = ys[i] - ys[i - 1]
+        if not (FLICKER_MIN_JUMP <= abs(jump) <= FLICKER_MAX_JUMP):
+            continue
+        for j in range(i + 1, min(len(ys), i + 1 + FLICKER_MAX_RETURN_FRAMES)):
+            back = ys[j] - ys[j - 1]
+            if back * jump < 0 and FLICKER_MIN_JUMP <= abs(back) <= FLICKER_MAX_JUMP:
+                t = frames[i]["t"]
+                if any(abs(t - b) <= 0.05 or abs(frames[j]["t"] - b) <= 0.05
+                       for b in boundaries):
+                    break
+                if any(r["a"] - 1e-6 <= t < r["b"] - 1e-6 for r in allow):
+                    break
+                events.append({"t": round(t, 3), "frame": frames[i]["frame"],
+                               "jump": round(jump, 1), "return_t": round(frames[j]["t"], 3),
+                               "return_jump": round(back, 1)})
+                break
+    merged = []
+    for e in events:
+        if merged and e["t"] - merged[-1]["t"] <= 0.5:
+            merged[-1]["count"] = merged[-1].get("count", 1) + 1
+            merged[-1]["last_t"] = e["t"]
+        else:
+            merged.append(dict(e))
+    return merged
+
+
+def cmd_flicker(proj, file=None):
+    """素材闪烁预检：--file 指定单个素材；未指定扫镜头表引用的视频素材
+    （mp4/mov/webm/mkv，帧序列/图片跳过并明说）。检出闪烁非零退出。"""
+    film = load_film(proj)
+    targets = []
+    if file:
+        p = Path(file).expanduser()
+        targets = [p if p.is_absolute() else proj / p]
+    else:
+        seen = set()
+        for shot in film.get("shots", []) or []:
+            for _k, value, _p in collect_asset_refs(shot):
+                if re.search(r"\.(mp4|mov|webm|mkv)$", value, re.I) and value not in seen:
+                    seen.add(value)
+                    targets.append(proj / value)
+        if not targets:
+            raise StepError("flicker", "镜头表未引用视频素材（帧序列/图片无整幅闪烁问题）；"
+                            "预检单个素材用 cn.py flicker <project> --file <素材路径>")
+    allow = declared_ranges(film, "flickerAllow", step="flicker")
+    report = []
+    for target in targets:
+        if not target.exists():
+            raise StepError("flicker", f"素材不存在: {target}")
+        frames = frame_luma_series(target, step="flicker")
+        events = detect_flicker(frames, allow=allow)
+        report.append({"file": str(target), "frames": len(frames), "flicker": events})
+        log("flicker", f"{target.name}: {len(frames)} 帧，闪烁事件 {len(events)} 处"
+                       + (f" {events}" if events else ""))
+    out = proj / "out"; out.mkdir(exist_ok=True)
+    (out / "flicker-report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    bad = [r for r in report if r["flicker"]]
+    if bad:
+        raise StepError("flicker", "素材整幅闪烁检出（选材阶段拦下，换素材或声明 flickerAllow 并写理由）: "
+                        + "；".join(f"{Path(r['file']).name} {len(r['flicker'])} 处" for r in bad))
+    return report
+
+
 def cmd_check(proj, file=None, expect_dur=None):
     film = load_film(proj)
     out = proj / "out"; out.mkdir(exist_ok=True)
@@ -1178,10 +1480,20 @@ def cmd_check(proj, file=None, expect_dur=None):
     caps = sorted(cdir.glob("cap-*.jpg"))
     cap_sheet = tile_images(caps, cdir / "captions.jpg", cols=4, step="check",
                             labels=[f"{i}s" for i in range(len(caps))], cell_w=480) if caps else None
-    black = [{"start": float(a), "end": float(b), "dur": float(c)} for a, b, c in
-             re.findall(r"black_start:([\d.]+) black_end:([\d.]+) black_duration:([\d.]+)",
-                        ffmpeg_stderr(["-i", str(target), "-vf", "blackdetect=d=0.4:pix_th=0.10",
-                                       "-an", "-f", "null", "-"]))]
+    # 逐帧纯黑 + 整幅闪烁（同一遍 signalstats）：一帧纯黑即报，
+    # 有意黑场须 film.blackFrames 声明；闪烁切镜边界与白闪转场不计。
+    with timing_step("check:frames"):
+        frames = frame_luma_series(target, step="check")
+    black, black_declared = detect_black_frames(
+        frames, declared_ranges(film, "blackFrames"))
+    boundaries = [float(s[k]) for s in film.get("shots", []) or []
+                  for k in ("a", "b") if isinstance(s.get(k), (int, float))]
+    boundaries += [float(s["a"]) + d for s in film.get("shots", []) or []
+                   if (s.get("params") or {}).get("transition") == "flash"
+                   and isinstance(s.get("a"), (int, float))
+                   for d in (0.1, 0.2, 0.3)]
+    flicker = detect_flicker(frames, boundaries=boundaries,
+                             allow=declared_ranges(film, "flickerAllow"))
     sil_log = ffmpeg_stderr(["-i", str(target), "-af", "silencedetect=noise=-45dB:d=0.6",
                              "-vn", "-f", "null", "-"])
     silences = [{"start": float(a), "end": float(b)} for a, b in
@@ -1190,7 +1502,13 @@ def cmd_check(proj, file=None, expect_dur=None):
     issues = []
     if isinstance(meta_dur, (int, float)) and abs(dur - meta_dur) > 0.5:
         issues.append(f"时长 {dur:.2f}s 与 meta.dur {meta_dur}s 不符（检错版本或渲染截断）")
-    if black: issues.append(f"黑帧段 {len(black)} 处（≥0.4s）")
+    if black:
+        issues.append(f"未声明纯黑帧 {len(black)} 帧（一帧即不交付）: "
+                      + ", ".join(f"{b['t']}s" for b in black[:10])
+                      + ("…" if len(black) > 10 else ""))
+    if flicker:
+        issues.append(f"整幅闪烁 {len(flicker)} 处: "
+                      + ", ".join(f"{e['t']}s" for e in flicker[:10]))
     design_sil = (film.get("music") or {}).get("silences") or []
     def in_design(s):
         return any(isinstance(r, (list, tuple)) and len(r) == 2
@@ -1209,13 +1527,19 @@ def cmd_check(proj, file=None, expect_dur=None):
               "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
               "per_second_sheet": str(sheet) if sheet else None,
               "caption_sheet": str(cap_sheet) if cap_sheet else None,
-              "black_frames": black, "silences": silences, "loudness": loud,
+              "frames_checked": len(frames),
+              "black_frames": black, "black_frame_count": len(black),
+              "black_declared_count": black_declared,
+              "flicker": flicker, "flicker_count": len(flicker),
+              "silences": silences, "loudness": loud,
               "issues": issues, "ok": not issues}
     (out / "check-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     md = [f"# 自检报告 {target.name}", "",
           f"- 时长: {dur:.2f}s（meta.dur {meta_dur}s）；检查时间: {report['checked_at']}",
           f"- 逐秒帧拼图: {sheet}", f"- 字幕裁切拼图: {cap_sheet}",
-          f"- 黑帧段（≥0.4s）: {black or '无'}",
+          f"- 逐帧纯黑（共查 {len(frames)} 帧，一帧即报）: {black or '无'}"
+          f"（已声明黑场 {black_declared} 帧）",
+          f"- 整幅闪烁: {flicker or '无'}",
           f"- 静默段（<-45dB, ≥0.6s）: {silences or '无'}",
           f"- 响度: {loud['integrated_lufs']} LUFS / LRA {loud['lra_lu']} LU / 真峰值 {loud['true_peak_dbtp']} dBTP（目标 -14±1 LUFS、≤-1 dBTP）",
           f"- 问题: {issues or '无（自动项通过；画面/字幕仍须人工看拼图）'}", ""]
@@ -1231,12 +1555,12 @@ def cmd_all(proj):
     film = load_film(proj)
     if (film.get("meta") or {}).get("voicePlaceholder"):
         raise StepError("all", "meta.voicePlaceholder=true：占位配音不许走 all，删标记后重跑（voice 会生成真配音）")
-    cmd_fonts(proj)
-    cmd_voice(proj)
-    cmd_validate(proj)
-    cmd_storyboard(proj)
-    final = cmd_render(proj)             # 含 srt + 封面 poster.jpg
-    cmd_check(proj, file=str(final))     # issues 时抛错，all 不报全部完成
+    with timing_step("all:fonts"): cmd_fonts(proj)
+    with timing_step("all:voice"): cmd_voice(proj)
+    with timing_step("all:validate"): cmd_validate(proj)
+    with timing_step("all:storyboard"): cmd_storyboard(proj)
+    with timing_step("all:render"): final = cmd_render(proj)  # 含 srt + 封面
+    with timing_step("all:check"): cmd_check(proj, file=str(final))
     log("all", f"全部完成: {final}（含 srt、封面 out/poster.jpg、自检报告 out/check-report.md）")
     return final
 
@@ -1245,7 +1569,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="cn.py", description="caption-news 一条命令 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("new", "validate", "fonts", "voice", "storyboard", "sample",
-                 "render", "cover", "srt", "check", "all"):
+                 "render", "cover", "srt", "check", "flicker", "all"):
         p = sub.add_parser(name)
         p.add_argument("project")
         if name in ("fonts", "voice"):
@@ -1253,39 +1577,63 @@ def main(argv=None):
         if name == "voice":
             p.add_argument("--no-asr", action="store_true",
                            help="已禁用：无 ASR 词级时码不许校验/渲染（传了直接报错）")
+            p.add_argument("--pause-threshold", type=float, default=None,
+                           help="句间停顿阈值秒（默认规范 0.5，或 film.voice.pause.threshold）")
+            p.add_argument("--pause-add", type=float, default=None,
+                           help="句间停顿增量秒（默认规范 0.15，或 film.voice.pause.add）")
         if name == "sample":
             p.add_argument("--dur", type=float, default=30.0)
             p.add_argument("--size", default="960x540", help="样片低清尺寸（整片工程截取渲染）")
         if name == "check":
             p.add_argument("--file", default=None)
             p.add_argument("--expect-dur", type=float, default=None)
+        if name == "flicker":
+            p.add_argument("--file", default=None, help="单个素材路径（相对工程或绝对）")
         if name == "cover":
             p.add_argument("--at", type=float, default=None)
             p.add_argument("--out", default=None)
         if name == "srt":
             p.add_argument("--out", default=None)
     args = ap.parse_args(argv)
+    # 计时标准化：所有子命令自动记时落 out/timing-log.jsonl，退出码不变。
+    started_wall = datetime.datetime.now().astimezone()
+    started_mono = time.monotonic()
+    _TIMING["t0"] = started_mono
+    _TIMING["substeps"] = []
+    proj_for_log = Path(args.project).expanduser()
+    if not proj_for_log.is_absolute():
+        proj_for_log = (Path.cwd() / proj_for_log)
+    status, exit_code = "ok", 0
     try:
         if args.cmd == "new":
             cmd_new(args.project)
         else:
             proj = Path(args.project).expanduser().resolve()
+            proj_for_log = proj
             if not proj.exists():
                 raise StepError(args.cmd, f"工程目录不存在: {proj}")
             if args.cmd == "validate": cmd_validate(proj)
             elif args.cmd == "fonts": cmd_fonts(proj, args.force)
-            elif args.cmd == "voice": cmd_voice(proj, args.force, asr=not args.no_asr)
+            elif args.cmd == "voice":
+                cmd_voice(proj, args.force, asr=not args.no_asr,
+                          pause_threshold=args.pause_threshold,
+                          pause_add=args.pause_add)
             elif args.cmd == "storyboard": cmd_storyboard(proj)
             elif args.cmd == "sample": cmd_render(proj, sample_dur=args.dur, sample_size=args.size)
             elif args.cmd == "render": cmd_render(proj)
             elif args.cmd == "cover": cmd_cover(proj, at=args.at, out=args.out)
             elif args.cmd == "srt": cmd_srt(proj, out=args.out)
             elif args.cmd == "check": cmd_check(proj, args.file, expect_dur=args.expect_dur)
+            elif args.cmd == "flicker": cmd_flicker(proj, file=args.file)
             elif args.cmd == "all": cmd_all(proj)
     except StepError as e:
         print(f"失败 [{e.step}]: {e}", file=sys.stderr)
-        return 1
-    return 0
+        status, exit_code = "failed", 1
+    if proj_for_log.exists():
+        write_timing_log(proj_for_log, args.cmd,
+                         argv if argv is not None else sys.argv[1:],
+                         started_wall, started_mono, status, exit_code)
+    return exit_code
 
 
 if __name__ == "__main__":

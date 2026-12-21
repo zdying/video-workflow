@@ -19,6 +19,7 @@
   - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|custom（或 `custom:<名>`）。切点 a/b 在 0.5s 网格；`params.transition` 只许固定集 hardCut/flash/cardSlide/splitOpen/gridRise/punchIn/mask。
   - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差 >0.15s 时 validate 报错，不回写覆盖）。zh 用 `|` 分 2–3 语块、`{关键词}` 标高亮且恰好一个。纯文字拍写 `textOnly:true`（无 clause 时停留仍 ≥1.8s，时码由编译/校验口径处理，见 timeline 实现）。
   - music: `{bpm:120, renderer:'original-synth'（默认合成配乐）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}]}`；foley/events 类型走白名单，whoosh/铃音/叮声与 glockenspiel/vibraphone/tubular_bells 乐器硬报错。
+  - `blackFrames`/`flickerAllow`（可选）：`[{a,b,reason}]` 有意黑场/有意闪烁声明区间，`cn.py check` 逐帧纯黑与闪烁检测据此放行；格式非法 validate 硬报错。`voice.pause:{threshold,add}`（可选）：句间停顿参数，默认 0.5/0.15；`cn.py voice` 应用后写 `voice.pauseApplied`（含 baseStarts，幂等）。
 - `film.compiled.json`（编译产物，勿手改）：`cn.py validate` 成功后写出，schema 同 film.json，captions 已编译 t0/t1（clause 保留），带 `_compiled:{by,wordsSha256,captionCount}`。校验失败删陈旧产物。`main.js` 默认只读此文件，不存在报错、不回退 film.json；`?film=` 仅调试预览，正式渲染不得用。旧工程 main.js 只读 film.json 时 cn.py 回写编译 t0/t1 保证不丢字幕。
 - `audio/lines.json`：配音行 `[{id,voice,speed,text,asr?}]`（英文缺省 bm_george/1.12/en-gb）。
 - `audio/vo/`：`<id>.wav`、`dur.json`、`words.json`（词级时码 `{lineId:[[word,start,end],...]}`）、`voice-manifest.json`（wav/words/lines 自签哈希绑定，`cn.py voice` 写；无密钥，防手误不防蓄意重算）。旧工程缺 manifest 须先跑一次 `cn.py voice`（复用 wav、重跑 ASR）。
@@ -47,9 +48,10 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 工具 CLI（tools/cn.py）
 
-子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`、`storyboard <project>`（先 validate+fonts）、`sample <project>`、`render <project>`（含 srt+poster.jpg）、`cover <project>`、`srt <project>`、`check <project>`、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
+子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`（`--pause-threshold/--pause-add` 句间停顿参数）、`storyboard <project>`（先 validate+fonts）、`sample <project>`、`render <project>`（含 srt+poster.jpg）、`cover <project>`、`srt <project>`、`check <project>`（逐帧纯黑一帧即报 + 整幅闪烁）、`flicker <project> [--file 素材]`（素材闪烁预检）、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
 - 产物不覆盖已有成片：带版本后缀；失败非零退出并说明哪一步。
-- 自检报告写 `<project>/out/check-report.json` 与 `.md`。
+- 自检报告写 `<project>/out/check-report.json` 与 `.md`（含 frames_checked/black_frames/black_declared_count/flicker 字段）；闪烁预检报告 `out/flicker-report.json`。
+- 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
 - 渲染复用 core/render（video.mjs/still.mjs/readcheck.mjs/srt.py/mux.sh），路径以技能目录为 LIB。直调 still/mix/ffmpeg 无校验钩子，正式流程只走 cn.py。
 
 ## 测试

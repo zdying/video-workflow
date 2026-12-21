@@ -1,5 +1,12 @@
 # 版本记录
 
+## 未发布
+
+- 逐帧纯黑检测：`cn.py check` 改逐帧 signalstats，未声明纯黑帧一帧即报错；有意黑场 `film.blackFrames:[{a,b,reason}]` 声明放行，暗场景不误报。
+- 配音句间停顿进工具：间隔 ≤0.5s 加 0.15s、>0.5s 不加，`cn.py voice` 自动平移 starts（参数可调、幂等）。
+- 素材整幅闪烁检查：`cn.py flicker` 预检 + `check` 同口径，切镜/白闪/持续变化不误报，有意闪烁 `film.flickerAllow` 声明。
+- 计时标准化：所有子命令自动记时落工程 `out/timing-log.jsonl`（含子步骤），退出码不变。
+
 ## 1.0.0
 
 - 字幕新闻技能首版：规范文档、核心工具（渲染、配音、音频）；许可证与署名见 `LICENSE`、`NOTICE`；大体积模型与采样由安装脚本一次性下载。

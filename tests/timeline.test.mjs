@@ -527,3 +527,17 @@ test('探针 S9：直接调 core/render/video.mjs 被校验钩子拦下', { skip
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('blackFrames/flickerAllow 声明与 voice.pause 格式校验', { skip }, () => {
+  const ok = validFilm();
+  ok.blackFrames = [{ a: 1, b: 1.5, reason: '有意黑场' }];
+  ok.flickerAllow = [{ a: 2, b: 2.5, reason: '有意闪烁' }];
+  ok.voice.pause = { threshold: 0.5, add: 0.15 };
+  assert.equal(lib.validateFilm(ok).ok, true, JSON.stringify(lib.validateFilm(ok).errors));
+  const bad = validFilm();
+  bad.blackFrames = [{ a: 1.5, b: 1 }];
+  bad.voice.pause = { threshold: -1 };
+  const r = lib.validateFilm(bad);
+  assert.ok(r.errors.some(e => e.includes('blackFrames')));
+  assert.ok(r.errors.some(e => e.includes('voice.pause')));
+});
