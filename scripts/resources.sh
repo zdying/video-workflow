@@ -104,7 +104,7 @@ fetch_font() { # $1=文件名 $2=URL $3=sha256
     [ -n "$CHECK_ONLY" ] && return
     echo "↓ $1"
   fi
-  curl -fsSL --retry 3 -o "assets/fonts/$1.tmp" "$2"
+  curl -fsS -L --retry 3 -o "assets/fonts/$1.tmp" "$2"
   if [ "$(sha256_of "assets/fonts/$1.tmp")" != "$3" ]; then
     rm -f "assets/fonts/$1.tmp"
     echo "✗ 字体 $1 下载后 sha256 校验失败，已删除；版本钉死于 google/fonts@$GF_COMMIT，请检查网络后重试" >&2

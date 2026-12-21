@@ -38,10 +38,10 @@ all/storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。
 
 路径以技能目录为根（本文件上两级），不依赖技能外目录。
 环境变量: CN_SKILL 覆盖技能目录; CN_PY 指定带 numpy/soundfile 的 python（配音/混音用）;
-          WORKERS 渲染并行数（默认 3）。
+          WORKERS 渲染并行数（默认 1，本机实测 2+ 会丢素材帧；强机可调高）。
 失败时非零退出并说明哪一步失败。
 """
-import argparse, contextlib, copy, datetime, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, contextlib, copy, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 import urllib.parse, urllib.request, wave
 from pathlib import Path
 
@@ -144,20 +144,32 @@ def write_timing_log(proj, command, argv, started_wall, started_mono, status, ex
 
 
 def run(cmd, step, cwd=None, env=None, capture=False):
-    log(step, "$ " + " ".join(str(c) for c in cmd))
+    """外部命令默认静默：输出落临时日志文件不刷屏，成功丢弃，
+    失败只回最后 30 行。capture=True 时把输出收进返回值（r.stdout）。"""
     e = dict(os.environ); e.update(env or {})
     e.setdefault("LIB", str(SKILL)); e.setdefault("CN_SKILL", str(SKILL))
     started = time.monotonic()
+    logf = None
     try:
-        r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=e,
-                           capture_output=capture, text=True)
+        if capture:
+            r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=e,
+                               capture_output=True, text=True)
+            out = (r.stderr or "") + (r.stdout or "")
+        else:
+            logf = tempfile.NamedTemporaryFile(
+                "w+", prefix=f"cn-{step}-", suffix=".log", delete=False)
+            r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=e,
+                               stdout=logf, stderr=subprocess.STDOUT, text=True)
+            logf.flush(); logf.seek(0); out = logf.read()
     finally:
         _timing_record(f"{step}:{Path(str(cmd[0])).name}", started,
                        time.monotonic() - started)
+        if logf:
+            logf.close(); os.unlink(logf.name)
     if r.returncode != 0:
-        tail = (r.stderr or r.stdout or "").strip().splitlines()[-5:] if capture else []
+        tail = out.strip().splitlines()[-30:]
         raise StepError(step, f"命令失败（exit {r.returncode}）: {' '.join(str(c) for c in cmd)}"
-                        + ("\n" + "\n".join(tail) if tail else ""))
+                        + ("\n日志尾部:\n" + "\n".join(tail) if tail else ""))
     return r
 
 
@@ -978,7 +990,7 @@ def render_range(proj, film, a, b, out_mp4, step, size=None):
     未支持时靠 write_back_compiled 回写的 film.json 保证时码一致）。"""
     require_core(step, "video.mjs")
     fps = (film.get("meta") or {}).get("fps", 30)
-    workers = os.environ.get("WORKERS", "3")
+    workers = os.environ.get("WORKERS", "1")
     def _cmd(w):
         c = ["node", SKILL / "core/render/video.mjs", proj, "--fps", fps,
              "--workers", w,
@@ -1513,16 +1525,32 @@ def cmd_check(proj, file=None, expect_dur=None):
     dur = ffprobe_dur(target)
     meta_dur = expect_dur if expect_dur is not None else (film.get("meta") or {}).get("dur")
     cdir = out / "check"; cdir.mkdir(exist_ok=True)
+    for stale in list(cdir.glob("sec-*.jpg")) + list(cdir.glob("cap-*.jpg")) \
+            + list(cdir.glob("per-second*.jpg")) + list(cdir.glob("captions*.jpg")):
+        stale.unlink()
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", target, "-vf", "fps=1",
          str(cdir / "sec-%03d.jpg")], "check")
     secs = sorted(cdir.glob("sec-*.jpg"))
-    sheet = tile_images(secs, cdir / "per-second.jpg", cols=6, step="check",
-                        labels=[f"{i}s" for i in range(len(secs))], cell_w=320) if secs else None
+    # 逐秒拼图规格：4 列 × 5 行、单格 480×270、带时间戳，每张 20 帧
+    # （2 分钟片约 6 张）；可疑帧再单独放大看原图 sec-*.jpg。
+    sheets = []
+    for k in range(0, len(secs), 20):
+        chunk = secs[k:k + 20]
+        sheets.append(tile_images(
+            chunk, cdir / f"per-second-{k // 20 + 1:02d}.jpg", cols=4, step="check",
+            labels=[f"{k + i}s" for i in range(len(chunk))], cell_w=480))
+    sheet = sheets[0] if sheets else None
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", target,
          "-vf", "fps=1,crop=iw:ih*280/1080:0:ih*800/1080", str(cdir / "cap-%03d.jpg")], "check")
     caps = sorted(cdir.glob("cap-*.jpg"))
-    cap_sheet = tile_images(caps, cdir / "captions.jpg", cols=4, step="check",
-                            labels=[f"{i}s" for i in range(len(caps))], cell_w=480) if caps else None
+    # 字幕裁切保持 480 宽可读，同样每 20 条一张不缩糊
+    cap_sheets = []
+    for k in range(0, len(caps), 20):
+        chunk = caps[k:k + 20]
+        cap_sheets.append(tile_images(
+            chunk, cdir / f"captions-{k // 20 + 1:02d}.jpg", cols=4, step="check",
+            labels=[f"{k + i}s" for i in range(len(chunk))], cell_w=480))
+    cap_sheet = cap_sheets[0] if cap_sheets else None
     # 逐帧纯黑 + 整幅闪烁 + 转场亮度尖峰（同一遍 signalstats）：一帧纯黑
     # 即报，有意黑场须 film.blackFrames 声明；闪烁切镜边界不计，白闪转场
     # 不再无条件排除——强闪由亮度尖峰检测按阈值拦。
@@ -1572,7 +1600,9 @@ def cmd_check(proj, file=None, expect_dur=None):
     report = {"file": str(target), "duration": dur, "meta_dur": meta_dur,
               "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
               "per_second_sheet": str(sheet) if sheet else None,
+              "per_second_sheets": [str(x) for x in sheets],
               "caption_sheet": str(cap_sheet) if cap_sheet else None,
+              "caption_sheets": [str(x) for x in cap_sheets],
               "frames_checked": len(frames),
               "black_frames": black, "black_frame_count": len(black),
               "black_declared_count": black_declared,
@@ -1583,7 +1613,8 @@ def cmd_check(proj, file=None, expect_dur=None):
     (out / "check-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     md = [f"# 自检报告 {target.name}", "",
           f"- 时长: {dur:.2f}s（meta.dur {meta_dur}s）；检查时间: {report['checked_at']}",
-          f"- 逐秒帧拼图: {sheet}", f"- 字幕裁切拼图: {cap_sheet}",
+          f"- 逐秒帧拼图（4×5、480×270/格）: {[str(x) for x in sheets]}",
+          f"- 字幕裁切拼图: {[str(x) for x in cap_sheets]}",
           f"- 逐帧纯黑（共查 {len(frames)} 帧，一帧即报）: {black or '无'}"
           f"（已声明黑场 {black_declared} 帧）",
           f"- 整幅闪烁: {flicker or '无'}",
@@ -1596,6 +1627,46 @@ def cmd_check(proj, file=None, expect_dur=None):
     if issues:
         raise StepError("check", "自检未通过（issues 非零退出，不交付）: " + "；".join(issues))
     return report
+
+
+
+def cmd_contact(proj, files, out=None, cols=4):
+    """候选素材拼图初筛：图片/视频候选抽帧拼 1 张 contact sheet，
+    每格标编号与源分辨率，一次验收不逐个读碎图。"""
+    if not files:
+        raise StepError("contact", "没有候选文件（用法: cn.py contact <工程> <候选图/视频...> [--out 图] [--cols 4]）")
+    dest = Path(out).expanduser() if out else proj / "out" / "contact-sheet.jpg"
+    if not dest.is_absolute():
+        dest = proj / dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmpdir = Path(tempfile.mkdtemp(prefix="cn-contact-"))
+    imgs, labels = [], []
+    try:
+        for i, f in enumerate(files):
+            src = Path(f).expanduser()
+            if not src.is_absolute():
+                src = (Path.cwd() / src) if (Path.cwd() / src).exists() else proj / src
+            if not src.exists():
+                raise StepError("contact", f"候选不存在: {f}")
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                 "-show_entries", "stream=width,height",
+                 "-of", "csv=p=0", str(src)],
+                capture_output=True, text=True, timeout=30)
+            parts = probe.stdout.strip().split(",")
+            if len(parts) < 2 or not parts[0].isdigit():
+                raise StepError("contact", f"读不出画面尺寸: {f}")
+            w, h = int(parts[0]), int(parts[1])
+            frame = tmpdir / f"cand-{i:03d}.jpg"
+            run(["ffmpeg", "-y", "-loglevel", "error", "-i", src,
+                 "-vf", "thumbnail,scale=960:-2", "-frames:v", "1", frame], "contact")
+            imgs.append(frame)
+            labels.append(f"#{i + 1} {w}x{h} {src.name}"[:40])
+        tile_images(imgs, dest, cols=cols, step="contact", labels=labels, cell_w=480)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    log("contact", f"候选拼图: {dest}（{len(files)} 件，编号与源分辨率已标注）")
+    return dest
 
 
 # ---------------------------------------------------------------- all / main
@@ -1617,7 +1688,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="cn.py", description="caption-news 一条命令 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("new", "validate", "fonts", "voice", "storyboard", "sample",
-                 "render", "cover", "srt", "check", "flicker", "all"):
+                 "render", "cover", "srt", "check", "flicker", "contact", "all"):
         p = sub.add_parser(name)
         p.add_argument("project")
         if name in ("fonts", "voice"):
@@ -1642,6 +1713,10 @@ def main(argv=None):
             p.add_argument("--out", default=None)
         if name == "srt":
             p.add_argument("--out", default=None)
+        if name == "contact":
+            p.add_argument("files", nargs="*", help="候选图片/视频路径")
+            p.add_argument("--out", default=None)
+            p.add_argument("--cols", type=int, default=4)
     args = ap.parse_args(argv)
     # 计时标准化：所有子命令自动记时落 out/timing-log.jsonl，退出码不变。
     started_wall = datetime.datetime.now().astimezone()
@@ -1673,6 +1748,7 @@ def main(argv=None):
             elif args.cmd == "srt": cmd_srt(proj, out=args.out)
             elif args.cmd == "check": cmd_check(proj, args.file, expect_dur=args.expect_dur)
             elif args.cmd == "flicker": cmd_flicker(proj, file=args.file)
+            elif args.cmd == "contact": cmd_contact(proj, args.files, out=args.out, cols=args.cols)
             elif args.cmd == "all": cmd_all(proj)
     except StepError as e:
         print(f"失败 [{e.step}]: {e}", file=sys.stderr)

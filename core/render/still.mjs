@@ -17,10 +17,9 @@ if (!times.length || times.some(t => !Number.isFinite(parseFloat(t)))) { console
 const outDir = out || path.join(dir, 'stills'); fs.mkdirSync(outDir, { recursive: true });
 const { browser, page } = await openDemo(dir, { w, h, q, warnings: true });   // one page, many stills
 for (const ts of times) {
-  const t0 = Date.now();
   await page.evaluate(t => window.render(t), parseFloat(ts));
   const f = path.join(outDir, `${prefix}${ts}.jpg`);
-  await page.screenshot({ path: f, type: 'jpeg', quality: 92 }); console.log(f, Date.now() - t0 + 'ms');
+  await page.screenshot({ path: f, type: 'jpeg', quality: 92 });
   const lost = await glLost(page);   // see WATCH_GL_LOST in browser.mjs
   if (lost) { fs.rmSync(f, { force: true }); console.error(`the WebGL context (${lost}) was lost by t = ${ts} s (that still is not kept): ${GL_LOST_HELP}`); process.exit(1); }
 }

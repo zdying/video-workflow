@@ -48,8 +48,8 @@ def download(url, tmp, size):
     if have() > size: os.remove(tmp)                                  # not a partial copy of this pack
     if have() == size: return
     print(f'↓ {os.path.basename(url)} ({size / 1e6:.0f} MB){f", resuming at {have() / 1e6:.0f} MB" if have() else ""}', flush=True)
-    if shutil.which('curl'):                                          # resume, retries and a progress bar
-        r = subprocess.run(['curl', '-L', '--fail', '--retry', '3', '--retry-delay', '2', '--connect-timeout', '20', '-C', '-', '-#', '-o', tmp, url])
+    if shutil.which('curl'):                                          # resume and retries, silent unless it errors
+        r = subprocess.run(['curl', '-sS', '-L', '--fail', '--retry', '3', '--retry-delay', '2', '--connect-timeout', '20', '-C', '-', '-o', tmp, url])
         if r.returncode: sys.exit(f'✗ download failed (curl exit {r.returncode}); check the network and run the same command again to resume')
         return
     fails = 0

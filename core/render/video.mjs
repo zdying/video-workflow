@@ -1,6 +1,6 @@
-// Render video: node core/render/video.mjs <demo> [--fps 24] [--workers 3] [--q 'k=v'] [--out <demo>/out/video.mp4] [--size 1920x1080]
-// when several films are in production in parallel, use 3 workers (the default); a render on its own can go up to 6
-// each worker has its own browser; JPEG screenshots are piped to ffmpeg; the segments are joined losslessly at the end
+// Render video: node core/render/video.mjs <demo> [--fps 24] [--workers 1] [--q 'k=v'] [--out <demo>/out/video.mp4] [--size 1920x1080]
+// default 1 worker: on shared/small machines 2+ browsers starve frame loads (ERR_INSUFFICIENT_RESOURCES, silently missing footage); raise --workers only on machines measured stable
+// each worker has its own browser; frames are taken straight from the canvas (toDataURL, same JPEG encoder/quality as a screenshot but no compositor round-trip, and taken after render(t) completes so a frame can't be captured before it's drawn); pages without a full-viewport #out canvas fall back to page.screenshot. Frames pipe to ffmpeg; segments join losslessly at the end
 // with the environment variable RENDER_SLOTS (an integer) set, the machine runs at most that many full-film renders at once (slot.mjs); unset means no limit. Segment files go in a hidden directory next to --out, unique to each render, deleted when the render finishes (or fails, or is interrupted).
 // The same demo can render several versions in parallel, but each version needs its own --out: two renders writing the same --out fail with an error instead of silently overwriting each other.
 // <out>.lock holds the owner's pid; if the owner is gone, or the lock file hasn't been refreshed for over 12 hours (the pid was reused by another process), it counts as stale and a new render takes over.
@@ -8,7 +8,7 @@ import fs from 'fs'; import path from 'path'; import { spawn, execFileSync } fro
 import { openDemo, closeServer, requireDemo, takeSize, GL_LOST_HELP, glLost } from './page.mjs';
 const args = process.argv.slice(2), { w: W, h: H } = takeSize(args), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const dir = args[0]; requireDemo(dir);
-const FPS = +opt('--fps', 24), WK = +opt('--workers', 3), Q = opt('--q', '');
+const FPS = +opt('--fps', 24), WK = +opt('--workers', 1), Q = opt('--q', '');
 if (!(FPS > 0) || !Number.isInteger(WK) || WK < 1) { console.error('bad --fps / --workers: fps must be > 0, workers an integer ≥ 1'); process.exit(2); }
 // —— caption-news fail-closed 钩子：工程含 film.json（或 ?film= 指定）且技能 lib 在位时，
 // 直接调渲染层也必须先过 lib/timeline.mjs validateFilm，且字幕须已编译（带 t0/t1+clause，
@@ -74,25 +74,30 @@ const fail = msg => { console.error(msg); cleanup(); process.exit(1); };
 
 const release = process.env.RENDER_SLOTS ? await (await import('./slot.mjs')).acquire() : () => {};   // with RENDER_SLOT_HELD=1 (an outer process already holds a slot), pass straight through
 segDir = fs.mkdtempSync(path.join(outDir, `.${base}_segs-`)); fs.writeFileSync(path.join(segDir, 'pid'), String(process.pid));
-const probe = await openDemo(dir, { w: W, h: H, q: Q }); const DUR = await probe.page.evaluate(() => window.DUR); await probe.browser.close();
+const probe = await openDemo(dir, { w: W, h: H, q: Q }); const DUR = await probe.page.evaluate(() => window.DUR);   // probe page is reused as worker 0 (no extra cold start)
 if (!(DUR > 0)) fail(`window.DUR must be a positive number of seconds (got ${DUR})`);
 const TOTAL = Math.round(DUR * FPS), per = Math.ceil(TOTAL / WK), t0 = Date.now();
 let abort = null;   // a worker found the WebGL context lost: every worker stops feeding and lets its ffmpeg finish (on Windows a killed
                     // ffmpeg keeps its segment busy for a while), then the render fails with nothing left behind
 try { await Promise.all([...Array(WK)].map(async (_, w) => {
   const a = w * per, b = Math.min(TOTAL, a + per); if (a >= b) return;
-  const { browser, page } = await openDemo(dir, { w: W, h: H, q: Q });
+  const { browser, page } = w === 0 ? probe : await openDemo(dir, { w: W, h: H, q: Q });
   // cwd set to the segment directory with relative filenames: that way ffmpeg won't read characters such as # ? in the path as protocol syntax
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p', `seg_${w}.mp4`], { cwd: segDir, stdio: ['pipe', 'inherit', 'inherit'] });
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', `seg_${w}.mp4`], { cwd: segDir, stdio: ['pipe', 'inherit', 'inherit'] });
   procs.add(ff); ff.on('close', () => procs.delete(ff));
   let dead = null;   // ffmpeg exited early (missing encoder, disk full…): its own error is already on stderr; here we just note it and stop feeding frames
   let done; const closed = new Promise(r => { done = r; }); ff.on('close', code => done(code));
   ff.on('error', e => { dead = e.code === 'ENOENT' ? 'ffmpeg is not installed (or not on PATH)' : e.message; done(-1); });
   ff.stdin.on('error', () => { dead ??= 'ffmpeg closed its input early'; });
   for (let f = a; f < b && !dead && !abort; f++) {
-    await page.evaluate(t => window.render(t), f / FPS);
-    const buf = await page.screenshot({ type: 'jpeg', quality: 95 });
+    const b64 = await page.evaluate(async t => {
+      await window.render(t);
+      const c = document.getElementById('out');
+      if (!c || c.width !== innerWidth || c.height !== innerHeight) return null;   // DOM overlays / WebGL / odd sizes: screenshot below
+      return c.toDataURL('image/jpeg', 0.95).slice(23);
+    }, f / FPS);
+    const buf = b64 ? Buffer.from(b64, 'base64') : await page.screenshot({ type: 'jpeg', quality: 95 });
     if (dead) break;
     if (!ff.stdin.write(buf)) await Promise.race([new Promise(r => ff.stdin.once('drain', r)), closed]);
     if ((f - a) % 60 === 0) console.log(`w${w} ${f - a}/${b - a}  ${((Date.now() - t0) / 1000).toFixed(0)}s`);
