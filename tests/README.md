@@ -87,5 +87,5 @@ freeze 时间码 chip 默认开、地图/文件 fail-closed 抛错、clause-only
    元组与对象两种形状，timeline 兼容性测试通过。
 2. 直接调 `core/render/still.mjs`、工程 `mix.py`、`ffmpeg` 无校验钩子，
    测试不覆盖此绕过路径；正式流程只走 `tools/cn.py`。
-3. sample 响度门、中文片英文锚词检查跳过等未闭环项见 `docs/SPEC.md`
-   已知未闭环一节，测试通过不替代人工验收。
+3. sample 响度门、中文片英文锚词检查跳过等未闭环项见 `docs/CONTRACT.md`
+   「编译与 fail-closed 流程」已知未闭环，测试通过不替代人工验收。
