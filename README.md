@@ -1,6 +1,6 @@
 # 字幕新闻技能（caption-news）
 
-剪辑纪实·字幕新闻（Caption News）视频技能，生产级别可用产品。规则、核心参数与关口见 `SKILL.md`（必读）；接口契约 `docs/CONTRACT.md`、组件说明 `docs/COMPONENTS.md` 按需查。许可证与署名见根目录 `LICENSE`、`NOTICE`。
+剪辑纪实·字幕新闻（Caption News）视频技能，生产级别可用产品。入口与流水线见 `SKILL.md`；五步规则在 `steps/`（文案、配音、素材、定调与分镜、渲染），每步只读对应文档；接口契约 `docs/CONTRACT.md`、组件说明 `docs/COMPONENTS.md` 按需查。许可证与署名见根目录 `LICENSE`、`NOTICE`。
 
 ## 快速开始
 
@@ -14,20 +14,23 @@ sh examples/regression-film/prepare.sh
 python3 tools/cn.py sample examples/regression-film --dur 8
 # 极光整片示例同理：sh examples/rebuild-aurora/prepare.sh 后 sample --dur 8
 
-# 3. 新建一支片子工程（从模板复制），填 film.json 与 audio/lines.json，
-#    自备 frames/ 帧序列与 assets/ 素材（模板路径为占位，登记见工程 SOURCES.md）
+# 3. 新建一支片子工程（从模板复制），按 steps/ 五步推进：
+#    文案 → 配音与素材并行 → 定调与分镜 → 低清全片 → 全清渲染
 python3 tools/cn.py new ~/workspace/<film-name>
 
-# 4. 配音 → 字体子集 → 校验 → 分镜 → 样片 → 整片/自检
+# 4. 常用命令（关口与顺序见 SKILL.md 和对应 steps/ 文档）
 python3 tools/cn.py voice <project>
+python3 tools/cn.py contact <project> <候选图/视频...>
 python3 tools/cn.py fonts <project>
 python3 tools/cn.py validate <project>
 python3 tools/cn.py storyboard <project>
-python3 tools/cn.py sample <project>
-python3 tools/cn.py all <project>
+python3 tools/cn.py sample <project> --dur <film.meta.dur> --size 960x540
+python3 tools/cn.py check <project> --file <低清全片实际路径>
+python3 tools/cn.py render <project>
+python3 tools/cn.py check <project> --file <全清成片实际路径>
 ```
 
-系统工具需自行安装：Node 20+、ffmpeg 7+、Python 3.11+（或 uv）。缺失时安装脚本明确报告，不会假装成功。目录分工见 `docs/CONTRACT.md`「目录分工」；做片按 `SKILL.md` 关口推进；工具实现细节见 `docs/COMPONENTS.md`「工具实现要点」。
+系统工具需自行安装：Node 20+、ffmpeg 7+、Python 3.11+（或 uv）。缺失时安装脚本明确报告，不会假装成功。目录分工见 `docs/CONTRACT.md`「目录分工」；做片按 `SKILL.md` 流水线与对应 `steps/` 文档推进；工具实现细节见 `docs/COMPONENTS.md`「工具实现要点」。
 
 ## 测试
 

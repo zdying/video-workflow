@@ -1,8 +1,8 @@
 # 共享组件说明
 
-共享库只有一份实现，后续做片直接调用，不再每支复制一份再改。版式、配色、调色与动效语法按账本系统（`ledger`），字幕入场参数见 `SKILL.md` 核心参数。
+共享库只有一份实现，后续做片直接调用，不再每支复制一份再改。版式、配色与动效语法按账本系统（`ledger`），字幕入场参数见 `steps/04-定调与分镜.md`「字幕参数」；素材调色见 `steps/03-素材.md`「画面可用性与预处理」。
 
-**默认视觉账本 `ledger`**：版式坐标、色义与调色见 `SKILL.md` 版式参数与素材章；组件侧默认：照片推镜 1→1.028、定格时间码 chip 默认开、无星尘/半透明条带/扫描光带/辉光叠层，颜色按语义取不轮换。
+**默认视觉账本 `ledger`**：版式坐标与色义见 `steps/04-定调与分镜.md`「版式参数（1920×1080）」，调色见 `steps/03-素材.md`「画面可用性与预处理」；组件侧默认：照片推镜 1→1.028、定格时间码 chip 默认开、无星尘/半透明条带/扫描光带/辉光叠层，颜色按语义取不轮换。
 
 深蓝星尘是具名预设 **`look:'aurora-night'`**（深蓝渐变+星尘+辉光+条带+扫描光带+冷调，推镜 1.03→1.11），须 `film.meta.look`/`opts.look` 显式选用非默认；未知 look 抛错。`VISUAL_PARAMS` 恒为 ledger，当前预设见 `engine.look`/`helpers.lookParams`。
 
@@ -14,9 +14,9 @@ const engine = createEngine(canvas, film, { customShots, assetBase, look });
 await engine.ready;        // 字体与静态图预载
 engine.render(t);          // 同步绘制任意时刻一帧（确定性纯函数）
 engine.texts();            // 当前帧文字清单（阅读检查用）
-engine.events();           // 拟音事件表（白名单，禁令见 SKILL.md 核心参数）
+engine.events();           // 拟音事件表（白名单，禁令见 steps/04-定调与分镜.md「声音设计」）
 await engine.preload(t);   // 等该时刻素材齐了再渲染
-engine.drawCover(t);       // 封面帧（经 cn.py cover/render 产出，交付名见 SKILL.md）
+engine.drawCover(t);       // 封面帧（经 cn.py cover/render 产出，交付名见 steps/05-渲染.md「导出规格」）
 engine.look;               // 'ledger'（默认）或 'aurora-night'
 ```
 
@@ -37,19 +37,19 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **背景**：ledger 纯账本底+规则线+红双边距；aurora-night 才有深蓝渐变+辉光+200 星尘+颗粒+暗角。`params.bg` 可调 seed/stars/grain/glow/vignette（仅预设内）。
 - **数据行**：ledger 直绘账本底，标记条 8px 按语义色（hot 蜂蜜黄、loss/负值红、其余 `#5E5C55`），多列同一基线（标记条｜标签｜细节｜等宽数值右对齐｜单位｜结果），行逐个展开入场；aurora-night 才有半透明条带 + 26px 彩色竖条 + 扫描光带，颜色缺省按强调色轮换。`rows:[{label,detail,value,unit,result,color,hot,loss,decimals,at}]`。
 - **图表**：ledger 象牙线、要点黄、损失红，直绘账本底；aurora-night 加承托面板、面积渐变、辉光描边、节点脉冲。条形图平色条（ledger）/渐变辉光条（aurora-night）。
-- **地图（fail-closed）**：须 Natural Earth 真实底图 `asset`（声明 `params.mapSource`）或区域几何 `regions:[{name,points,value,subject}]` 且投影 Albers；缺失/不对抛错不画假陆地。五阶单色填充（`params.scale`）、无数据暗灰+「未单列」图例、主体黄描边+引线、推近主体；route/points 叠加层标签钳制入画；maskAsset+maskRegion 为地图→照片转场。红线见 `SKILL.md` 地图红线。
-- **文件（fail-closed）**：须真实页面图 `asset` 与高亮 bbox `marks:[{x,y,w,h,at,dur}]`（0–1 相对页面或页面 px）；缺失抛错不造假文件。呈现口径见 `SKILL.md` 素材与权利。
-- **照片/实拍**：调色见 `SKILL.md`；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。
+- **地图（fail-closed）**：须 Natural Earth 真实底图 `asset`（声明 `params.mapSource`）或区域几何 `regions:[{name,points,value,subject}]` 且投影 Albers；缺失/不对抛错不画假陆地。五阶单色填充（`params.scale`）、无数据暗灰+「未单列」图例、主体黄描边+引线、推近主体；route/points 叠加层标签钳制入画；maskAsset+maskRegion 为地图→照片转场。红线见 `steps/03-素材.md`「地图红线」。
+- **文件（fail-closed）**：须真实页面图 `asset` 与高亮 bbox `marks:[{x,y,w,h,at,dur}]`（0–1 相对页面或页面 px）；缺失抛错不造假文件。呈现口径见 `steps/03-素材.md`「画面可用性与预处理」。
+- **照片/实拍**：调色见 `steps/03-素材.md`「画面可用性与预处理」；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。
 - **钩子**：字阶分明（kicker 小字 + 黄块大数字 + 单位/主题词），整行等比适配不裁切。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
-- **定格**：白闪（上限见 `SKILL.md` 核心参数，`FLASH_PARAMS` 共用）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
+- **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，`FLASH_PARAMS` 共用）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
 - **角标**：三段式（频道名黄块 `meta.bugChannel ?? meta.bugZh` + 主题中文 `meta.bugTopicZh ?? meta.titleZh` + 主题英文小 caps `meta.bugTopicEn ?? meta.bugEn`）。
 
-字幕参数 `CAPTION_PARAMS` 测试锁定，数值见 `SKILL.md` 核心参数；实现要点：阴影单层不叠绘同字形，高亮字在黄块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
+字幕参数 `CAPTION_PARAMS` 测试锁定，数值见 `steps/04-定调与分镜.md`「字幕参数」；实现要点：阴影单层不叠绘同字形，高亮字在黄块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
 
 ## lib/timeline.mjs（Node 纯逻辑）
 
-- `validateFilm(film)`：结构、镜头、字幕、素材、声音与统计硬校验（阈值见 `SKILL.md`），错误指出哪一镜/哪条字幕、哪个字段、为什么。
-- `compileCaptions(film, wordTimings)`：clause 锚点加词级时码编译字幕起止（时钟与停留口径见 `SKILL.md`）；接受元组与对象两种词时码形状。
+- `validateFilm(film)`：结构、镜头、字幕、素材、声音与统计硬校验（阈值见 `steps/04-定调与分镜.md`），错误指出哪一镜/哪条字幕、哪个字段、为什么。
+- `compileCaptions(film, wordTimings)`：clause 锚点加词级时码编译字幕起止（时钟与停留口径见 `steps/04-定调与分镜.md`「字幕参数」）；接受元组与对象两种词时码形状。
 - `captionTimingErrors(captions, wordTimings)`：字幕与配音对齐审计（锚词对应、覆盖率、停留）。
 - `CAPTION_PARAMS`、`SHOT_TYPES`、`VALIDATION_LIMITS`：规范参数与校验阈值。
 
@@ -57,11 +57,11 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 
 改参数或组件行为必须同步改自动测试并说明；改完跑 `node --test tests/visual.test.mjs tests/timeline.test.mjs`、`python3 -m unittest discover -s tests -p 'test_*.py'`、`node tests/regression.mjs`，并用示例工程重新渲染抽帧亲自检查。
 
-长句缩小与字幕审计口径见 `SKILL.md` 核心参数与剪辑章；接口形状见 `docs/CONTRACT.md`。
+长句缩小与字幕审计口径见 `steps/04-定调与分镜.md`「字幕参数」与「校验与总览自检」；接口形状见 `docs/CONTRACT.md`。
 
 ## 工具实现要点
 
-- 配音：`core/tts/tts.py` 英文缺省音色/语速/语言见 `SKILL.md` 核心参数，`lang` 未写按音色前缀推导（bm_/bf_→en-gb、am_/af_→en-us）；中文 `core/tts/tts_zh.py`。`cn.py voice` 生成 wav+dur.json 后自动 ASR（Whisper base.en，首次下载约 145MB）产词级时码并写 manifest 哈希绑定；已有配音复用只跑转写，`--force` 同音色重生成，`--no-asr` 禁用报错；误读报错停下，改拼写或加 `asr` 字段重跑。句间停顿参数与平移口径见核心参数。
-- 自检与计时：`cn.py check`/`flicker` 口径见 `SKILL.md` 自检交付；子命令自动记时到工程 `out/timing-log.jsonl`。
-- 配乐依赖：`sh scripts/setup.sh deps music` 只装配乐 Python 依赖；采样库可选包默认不下载，确认后下载存 `core/audio/instruments/`；sampler 按乐器名渲染（kick/hihat/electric_bass/marimba/cellos/violins/piano/timpani 等）。声音规则见 `SKILL.md` 声音章。
+- 配音：`core/tts/tts.py` 英文缺省音色/语速/语言见 `steps/02-配音.md`「音色与生成」，`lang` 未写按音色前缀推导（bm_/bf_→en-gb、am_/af_→en-us）；中文 `core/tts/tts_zh.py`。`cn.py voice` 生成 wav+dur.json 后自动 ASR（Whisper base.en，首次下载约 145MB）产词级时码并写 manifest 哈希绑定；已有配音复用只跑转写，`--force` 同音色重生成，`--no-asr` 禁用报错；误读报错停下，改拼写或加 `asr` 字段重跑。句间停顿参数与平移口径见 `steps/02-配音.md`「停顿与时码」。
+- 自检与计时：`cn.py check` 口径见 `steps/05-渲染.md`「机器检测与异常复查」，`flicker` 素材预检见 `steps/03-素材.md`「预筛、下载与登记」；子命令自动记时到工程 `out/timing-log.jsonl`。
+- 配乐依赖：`sh scripts/setup.sh deps music` 只装配乐 Python 依赖；采样库可选包默认不下载，确认后下载存 `core/audio/instruments/`；sampler 按乐器名渲染（kick/hihat/electric_bass/marimba/cellos/violins/piano/timpani 等）。声音规则见 `steps/04-定调与分镜.md`「声音设计」。
 - 字体子集离线下载失败时 `cn.py fonts` 明确报错非零退出，`cn.py all` 在此停下不回退系统字体；已有子集覆盖全部文本时离线直接通过。

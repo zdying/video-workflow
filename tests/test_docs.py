@@ -1,64 +1,114 @@
-"""文档去重防回潮：核心参数数值只允许出现在归属文件 SKILL.md。
+"""文档流水线防回潮：参数数值只允许出现在归属步骤文档。
 
-规则唯一归属（见 SKILL.md 开工前）：参数数值/关口/禁令/校验清单归
-SKILL.md，接口归 docs/CONTRACT.md，组件 API 归 docs/COMPONENTS.md，
-安装归 README.md。其他文件只留一句引用，不复述数值。
+SKILL.md 只保留定位、五步流水线、全局红线与会话记账；步骤规则归
+steps/ 对应文档，接口归 docs/CONTRACT.md，组件 API 归
+docs/COMPONENTS.md，安装归 README.md。其他文件只留引用，不复述数值。
 """
 import pathlib
 import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OWNER = ROOT / "SKILL.md"
-OTHERS = [ROOT / "README.md", ROOT / "docs" / "CONTRACT.md",
-          ROOT / "docs" / "COMPONENTS.md"]
+SKILL = ROOT / "SKILL.md"
+README = ROOT / "README.md"
+DOCS = [ROOT / "docs" / "CONTRACT.md", ROOT / "docs" / "COMPONENTS.md"]
+STEPS = [
+    ROOT / "steps" / "01-文案.md",
+    ROOT / "steps" / "02-配音.md",
+    ROOT / "steps" / "03-素材.md",
+    ROOT / "steps" / "04-定调与分镜.md",
+    ROOT / "steps" / "05-渲染.md",
+]
+ALL_DOCS = [SKILL, README, *DOCS, *STEPS]
 
-# 核心参数数值清单：只允许出现在 SKILL.md
-CORE_TOKENS = ["1.12", "0.30", "poster.jpg", "0.22", "0.38", "0.40",
-               "1800Hz", "bm_george", "whoosh", "0.82", "−14 LUFS"]
+# 核心参数数值及唯一归属；同一数字的不同参数用带语境的词组区分。
+CORE_OWNERS = {
+    "语速 1.12": STEPS[1],
+    "bm_george": STEPS[1],
+    "≤1.5×": STEPS[2],
+    "≤3 处": STEPS[2],
+    "0.22": STEPS[3],
+    "0.38": STEPS[3],
+    "0.40": STEPS[3],
+    "0.30": STEPS[3],
+    "1800Hz": STEPS[3],
+    "whoosh": STEPS[3],
+    "0.82": STEPS[3],
+    "960×540": STEPS[4],
+    "poster.jpg": STEPS[4],
+    "−14 LUFS": STEPS[4],
+}
+
+STEP_HEADER_LABELS = ["读什么", "不读什么", "输入", "产出", "自检", "关口"]
 
 
-class TestDocsDedup(unittest.TestCase):
+class TestDocsPipeline(unittest.TestCase):
     def test_spec_removed(self):
         self.assertFalse((ROOT / "docs" / "SPEC.md").exists(),
-                         "docs/SPEC.md 已按方案A删除，内容搬入唯一归属")
+                         "docs/SPEC.md 不应恢复，内容归流水线步骤文档")
 
-    def test_core_tokens_only_in_skill(self):
-        owner_text = OWNER.read_text(encoding="utf-8")
-        for token in CORE_TOKENS:
-            self.assertIn(token, owner_text,
-                          f"核心参数 {token} 应在归属文件 SKILL.md")
-            for path in OTHERS:
-                text = path.read_text(encoding="utf-8")
+    def test_pipeline_steps_exist_and_are_referenced(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        for step in STEPS:
+            self.assertTrue(step.exists(), f"步骤文档不存在: {step.relative_to(ROOT)}")
+            rel = step.relative_to(ROOT).as_posix()
+            self.assertIn(f"`{rel}`", skill, f"SKILL.md 流水线应引用 {rel}")
+            text = step.read_text(encoding="utf-8")
+            for label in STEP_HEADER_LABELS:
+                self.assertIn(f"**{label}**", text,
+                              f"{rel} 开头应写清「{label}」")
+
+    def test_pipeline_shape(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertIn("第 2、3 步在文稿定稿后并行", skill)
+        self.assertIn("定调并入第 4 步", skill)
+        self.assertIn("不做截段样片", skill)
+        render = STEPS[4].read_text(encoding="utf-8")
+        self.assertIn("低清全片", render)
+        self.assertIn("只回摘要", render)
+        self.assertIn("异常才读", render)
+
+    def test_core_tokens_only_in_owner_step(self):
+        texts = {path: path.read_text(encoding="utf-8") for path in ALL_DOCS}
+        for token, owner in CORE_OWNERS.items():
+            self.assertIn(token, texts[owner],
+                          f"核心参数 {token} 应在归属文件 {owner.relative_to(ROOT)}")
+            for path, text in texts.items():
+                if path == owner:
+                    continue
                 self.assertNotIn(
                     token, text,
-                    f"核心参数 {token} 不得在 {path.relative_to(ROOT)} "
-                    f"复述，只留引用 SKILL.md")
+                    f"核心参数 {token} 不得在 {path.relative_to(ROOT)} 复述，"
+                    f"只留引用 {owner.relative_to(ROOT)}")
 
     def test_referenced_files_and_sections_exist(self):
-        skill = OWNER.read_text(encoding="utf-8")
-        # SKILL.md 中引用的文档文件须存在
-        for ref in sorted(set(re.findall(r"`((?:docs/(?:CONTRACT|COMPONENTS)|README|SKILL)\.md)`", skill))):
-            self.assertTrue((ROOT / ref).exists(), f"引用文件不存在: {ref}")
-        # 触发条件表引用的章节须在目标文件有对应标题
-        refs = re.findall(r"`(docs/[A-Z]+\.md|README\.md)`「([^」]+)」", skill)
-        self.assertTrue(refs, "SKILL.md 应有 docs 触发条件引用")
-        for ref, section in refs:
-            text = (ROOT / ref).read_text(encoding="utf-8")
-            headings = re.findall(r"(?m)^#{1,3}\s+(.*)$", text)
-            self.assertTrue(
-                any(section in h for h in headings),
-                f"{ref} 缺少被引用章节「{section}」，现有标题: {headings}")
+        ref_re = re.compile(
+            r"`((?:steps/[^`]+|docs/(?:CONTRACT|COMPONENTS)|README|SKILL)\.md)`")
+        section_re = re.compile(
+            r"`((?:steps/[^`]+|docs/[A-Z]+|README|SKILL)\.md)`「([^」]+)」")
+        for path in ALL_DOCS:
+            text = path.read_text(encoding="utf-8")
+            for ref in sorted(set(ref_re.findall(text))):
+                self.assertTrue((ROOT / ref).exists(),
+                                f"{path.relative_to(ROOT)} 引用文件不存在: {ref}")
+            for ref, section in section_re.findall(text):
+                target = (ROOT / ref).read_text(encoding="utf-8")
+                headings = re.findall(r"(?m)^#{1,3}\s+(.*)$", target)
+                self.assertTrue(
+                    any(section in heading for heading in headings),
+                    f"{ref} 缺少被引用章节「{section}」，现有标题: {headings}")
 
     def test_no_spec_references(self):
-        for path in [OWNER, *OTHERS, ROOT / "tests" / "README.md"]:
+        for path in [*ALL_DOCS, ROOT / "tests" / "README.md"]:
             self.assertNotIn("SPEC.md", path.read_text(encoding="utf-8"),
                              f"{path.relative_to(ROOT)} 不得引用已删除的 SPEC.md")
 
-    def test_skill_mandatory_size(self):
-        size = len(OWNER.read_bytes())
-        self.assertLessEqual(size, 26 * 1024,
-                             f"必读 SKILL.md {size}B 超过 26KB 上限")
+    def test_skill_size_is_two_to_three_kb(self):
+        size = len(SKILL.read_bytes())
+        self.assertGreaterEqual(size, 2 * 1024,
+                                f"SKILL.md {size}B 小于 2KB，流水线信息可能缺失")
+        self.assertLessEqual(size, 3 * 1024,
+                             f"SKILL.md {size}B 超过 3KB 上限")
 
 
 if __name__ == "__main__":
