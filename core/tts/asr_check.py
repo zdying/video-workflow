@@ -62,9 +62,11 @@ def norm_en(s):
     """Word list for English comparison: lowercase, punctuation removed; integers 0–999 (whisper often writes forty as 40) replaced by their reading; the "and" in "hundred and" isn't counted.
     Kept as is (punctuation removed only, not converted to a reading): larger numbers, years, ordinals (3rd), and numbers with punctuation (decimals 3.5, times 1:30, thousands separators 1,000, percentages 40%) —
     otherwise 3.5 would become 35 and be confused with "thirty five". For their reading, write the expected transcription in the asr field of lines.json."""
+    _SPELLING = {'kilometres': 'kilometers', 'kilometre': 'kilometer', 'colours': 'colors',
+                 'colour': 'color', 'favour': 'favor', 'favours': 'favors', 'centre': 'center'}
     out = []
     for raw in s.lower().replace("'", '').replace('-', ' ').split():
-        w = re.sub(r"[^a-z0-9]", '', raw)
+        w = _SPELLING.get(re.sub(r"[^a-z0-9]", '', raw), re.sub(r"[^a-z0-9]", '', raw))
         if not w: continue
         if re.fullmatch(r'0|[1-9]\d{0,2}', w) and not _is_formatted_number(raw): out += num_words(int(w))
         elif w == 'and' and out and out[-1] == 'hundred': pass
@@ -191,9 +193,9 @@ def main():
         y = soxr.resample(y, sr, 16000, quality='HQ'); pad = np.zeros(int(.6 * 16000))   # same as librosa's default soxr_hq
         kw = dict(initial_prompt='以下是普通话的句子。') if lang == 'zh' else {}          # prompt in Simplified Chinese so the transcription doesn't come out in Traditional
         segs, _ = m.transcribe(np.concatenate([pad, y, pad]).astype(np.float32), beam_size=5, language=lang, word_timestamps=True, **kw)
-        tail = (len(y) + len(pad)) / 16000 - .5   # Whisper sometimes repeats the line inside the trailing pad: drop such no-speech segments
+        tail = len(y) / 16000 + .6   # Whisper sometimes repeats the line inside the trailing pad: drop no-speech segments starting after the speech ends (padded timeline); segments starting during speech are real even if no_speech_prob is high
         segs = [s for s in segs if not (s.no_speech_prob > .5 and s.start > tail)]; got = ' '.join(s.text.strip() for s in segs)
-        words[L['id']] = [(w.word.strip(), round(w.start - .6, 3), round(w.end - .6, 3)) for s in segs for w in s.words]
+        words[L['id']] = [(w.word.strip(), max(0.0, round(w.start - .6, 3)), max(0.0, round(w.end - .6, 3))) for s in segs for w in s.words]
         ok, why = compare(want[L['id']], got, lang, a.threshold); bad += not ok
         print(('OK  ' if ok else 'DIFF'), L['id'], '|', want[L['id']], '→', got, f'   ({why})' if why else '')
     json.dump(words, open(os.path.join(a.voices_dir, 'words.json'), 'w', encoding='utf-8'), indent=0, ensure_ascii=False)

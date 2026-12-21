@@ -102,7 +102,7 @@
    }
   },
   {
-   "en": "When the magnetic field carried by the wind links with Earth's own in a process called magnetic reconnection,",
+   "en": "And the magnetic field carried by the wind links with Earth's own in a process called magnetic reconnection,",
    "id": "C11",
    "zh": "太阳风磁场与地球磁场|{相连}",
    "clause": {
@@ -162,7 +162,7 @@
    }
   },
   {
-   "en": "That is why auroras favour the poles.",
+   "en": "That is why auroras favor the poles.",
    "id": "C17",
    "zh": "这就是极光|偏爱{极地}的原因",
    "clause": {
@@ -182,13 +182,13 @@
    }
   },
   {
-   "en": "About 100 to 200 kilometres overhead,",
+   "en": "About 100 to 200 kilometers overhead,",
    "id": "C19",
    "zh": "{100–200 公里}|高空",
    "clause": {
-    "line": "P3",
-    "startWord": 23,
-    "endWord": 28
+    "line": "P3B",
+    "startWord": 0,
+    "endWord": 5
    }
   },
   {
@@ -196,9 +196,9 @@
    "id": "C20",
    "zh": "电子撞击|{氧和氮}",
    "clause": {
-    "line": "P3",
-    "startWord": 29,
-    "endWord": 34
+    "line": "P3B",
+    "startWord": 6,
+    "endWord": 11
    }
   },
   {
@@ -206,9 +206,9 @@
    "id": "C21",
    "zh": "碰撞使气体|{被激发}",
    "clause": {
-    "line": "P3",
-    "startWord": 35,
-    "endWord": 39
+    "line": "P3B",
+    "startWord": 12,
+    "endWord": 16
    }
   },
   {
@@ -216,13 +216,13 @@
    "id": "C22",
    "zh": "回落时|释放能量{发光}",
    "clause": {
-    "line": "P3",
-    "startWord": 40,
-    "endWord": 52
+    "line": "P3B",
+    "startWord": 17,
+    "endWord": 29
    }
   },
   {
-   "en": "The colors follow from that.",
+   "en": "The colours follow from that.",
    "id": "C23",
    "zh": "{颜色}|由此而来",
    "clause": {
@@ -242,7 +242,7 @@
    }
   },
   {
-   "en": "Higher still, above roughly two hundred kilometers, oxygen can glow red.",
+   "en": "Higher still, above roughly 200 kilometres, oxygen can glow red.",
    "id": "C25",
    "zh": "更高处氧|发出{红色}",
    "clause": {
@@ -272,13 +272,13 @@
    }
   },
   {
-   "en": "And because the particles follow magnetic field lines,",
+   "en": "Because the particles follow magnetic field lines,",
    "id": "C28",
    "zh": "粒子沿{磁力线}|运动",
    "clause": {
     "line": "P4",
     "startWord": 35,
-    "endWord": 42
+    "endWord": 41
    }
   },
   {
@@ -287,8 +287,8 @@
    "zh": "{光幕}垂落|随磁场波动",
    "clause": {
     "line": "P4",
-    "startWord": 43,
-    "endWord": 57
+    "startWord": 42,
+    "endWord": 56
    }
   },
   {
@@ -297,8 +297,8 @@
    "zh": "太阳爆发引发|{地磁暴}",
    "clause": {
     "line": "P4",
-    "startWord": 58,
-    "endWord": 68
+    "startWord": 57,
+    "endWord": 67
    }
   },
   {
@@ -307,8 +307,8 @@
    "zh": "极光卵|{扩张}",
    "clause": {
     "line": "P4",
-    "startWord": 69,
-    "endWord": 78
+    "startWord": 68,
+    "endWord": 77
    }
   },
   {
@@ -317,8 +317,8 @@
    "zh": "{低纬}天空|也能看见",
    "clause": {
     "line": "P4",
-    "startWord": 79,
-    "endWord": 86
+    "startWord": 78,
+    "endWord": 85
    }
   },
   {
@@ -342,7 +342,7 @@
    }
   },
   {
-   "en": "lit by energy that crossed 150 million kilometres to get here.",
+   "en": "lit by energy that crossed 150 million kilometers to get here.",
    "id": "C35",
    "zh": "能量跨越|{1.5 亿公里}抵达",
    "clause": {
@@ -1213,8 +1213,9 @@
    "P1": 0.4,
    "P2": 17.7,
    "P3": 53.9,
-   "P4": 75.3,
-   "P5": 108.4
+   "P4": 75.4,
+   "P5": 108.4,
+   "P3B": 63.0
   },
   "noCaption": [
    {

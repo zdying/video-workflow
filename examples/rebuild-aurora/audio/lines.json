@@ -12,15 +12,23 @@
   "speed": 1.12,
   "lang": "en-gb",
   "text": "Earth is not defenseless. Its magnetic field forms a vast shield, the magnetosphere, that turns most of the solar wind aside. But the shield does not simply block the storm. It also collects its energy. When the magnetic field carried by the wind links with Earth's own, in a process called magnetic reconnection, energy pours into the magnetosphere and is stored in its long tail, stretched away from the Sun. Then, often in sudden bursts, that energy is released. Electrons are accelerated along magnetic field lines, spiraling down toward the regions around the magnetic poles.",
-  "asr": "Earth is not defenseless. Its magnetic field forms a vast shield, the magnetosphere, that turns most of the solar wind aside. But the shield does not simply block the storm, it also collects its energy. When the magnetic field carried by the wind links with Earth's own in a process called magnetic reconnection, energy pours into the magnetosphere and is stored in its long tail, stretched away from the sun. Then, often in sudden bursts, that energy is released. Electrons are accelerated along magnetic field lines, spiraling down toward the regions around the magnetic poles."
+  "asr": "Earth is not defenseless. Its magnetic field forms a vast shield, the magnetosphere, that turns most of the solar wind aside. But the shield does not simply block the storm, it also collects its energy. And the magnetic field carried by the wind links with Earth's own in a process called magnetic reconnection, energy pours into the magnetosphere and is stored in its long tail, stretched away from the sun. Then, often in sudden bursts, that energy is released. Electrons are accelerated along magnetic field lines, spiraling down toward the regions around the magnetic poles."
  },
  {
   "id": "P3",
   "voice": "bm_george",
   "speed": 1.12,
   "lang": "en-gb",
-  "text": "That is why auroras favor the poles: the field lines converge there, guiding particles into the upper atmosphere in rings called auroral ovals. About one hundred to two hundred kilometers overhead, those electrons strike oxygen and nitrogen. The collisions excite the gases, and as they settle back down, they release the extra energy as light.",
-  "asr": "That is why auroras favour the poles. The field lines converge there, guiding particles into the upper atmosphere in rings called auroral ovals. About 100 to 200 kilometres overhead those electrons strike oxygen and nitrogen. The collisions excite the gases and as they settle back down they release the extra energy as light."
+  "text": "That is why auroras favor the poles. The field lines converge there, guiding particles into the upper atmosphere in rings called auroral ovals.",
+  "asr": "That is why auroras favor the poles. The field lines converge there, guiding particles into the upper atmosphere in rings called auroral ovals."
+ },
+ {
+  "id": "P3B",
+  "voice": "bm_george",
+  "speed": 1.12,
+  "lang": "en-gb",
+  "text": "About one hundred to two hundred kilometers overhead, those electrons strike oxygen and nitrogen. The collisions excite the gases, and as they settle back down, they release the extra energy as light.",
+  "asr": "About 100 to 200 kilometers overhead those electrons strike oxygen and nitrogen. The collisions excite the gases and as they settle back down they release the extra energy as light."
  },
  {
   "id": "P4",
@@ -28,7 +36,7 @@
   "speed": 1.12,
   "lang": "en-gb",
   "text": "The colors follow from that. At those heights, oxygen gives the familiar green. Higher still, above roughly two hundred kilometers, oxygen can glow red. Nitrogen adds blue, and along the lower edge, sometimes a pink fringe. And because the particles follow magnetic field lines, the glow hangs in curtains and arcs that ripple as the field above them changes. When a powerful eruption from the Sun drives a geomagnetic storm, the oval expands, carrying the lights far from the poles, sometimes into skies that almost never see them.",
-  "asr": "The colors follow from that. At those heights, oxygen gives the familiar green. Higher still, above roughly 200 kilometers, oxygen can glow red, nitrogen adds blue, and along the lower edge, sometimes a pink fringe. And because the particles follow magnetic field lines, the glow hangs in curtains and arcs that ripple as the field above them changes. When a powerful eruption from the sun drives a geomagnetic storm, the oval expands, carrying the lights far from the poles, sometimes into skies that almost never see them."
+  "asr": "The colours follow from that. At those heights, oxygen gives the familiar green. Higher still, above roughly 200 kilometers, oxygen can glow red, nitrogen adds blue, and along the lower edge, sometimes a pink fringe. Because the particles follow magnetic field lines, the glow hangs in curtains and arcs that ripple as the field above them changes. When a powerful eruption from the sun drives a geomagnetic storm, the oval expands, carrying the lights far from the poles, sometimes into skies that almost never see them."
  },
  {
   "id": "P5",
@@ -36,6 +44,6 @@
   "speed": 1.12,
   "lang": "en-gb",
   "text": "So an aurora is not the Sun shining on the night. It is Earth's own air, glowing from within, lit by energy that crossed one hundred and fifty million kilometers to get here.",
-  "asr": "So an aurora is not the sun shining on the night. It is Earth's own air, glowing from within, lit by energy that crossed 150 million kilometres to get here."
+  "asr": "So an aurora is not the sun shining on the night. It is Earth's own air, glowing from within, lit by energy that crossed 150 million kilometers to get here."
  }
 ]
