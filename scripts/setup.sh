@@ -1,5 +1,5 @@
 #!/bin/sh
-# daiying-caption-news 独立安装与检查（机制改自 lemo-opuscar 原版 setup，来源 https://github.com/lemomo-ai/lemo-opuscar）
+# caption-news 安装与检查
 #   sh scripts/setup.sh                  只检查：系统工具与依赖状态，不下载、不安装
 #   sh scripts/setup.sh deps             安装核心依赖（Node 包、无头浏览器、Python 核心包）到本技能目录
 #   sh scripts/setup.sh deps voice       追加配音层（Kokoro/edge-tts/语音检查 + Kokoro 模型下载到 core/tts/）

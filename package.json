@@ -1,9 +1,9 @@
 {
-  "name": "lemo-opuscar",
+  "name": "caption-news",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Film styles for coding agents: each style ships a prompt and a demo film made entirely in code, on a shared toolkit.",
+  "description": "Caption News: code-rendered explainer videos with burned-in bilingual captions, shared components, template project and one-command build/check.",
   "engines": {
     "node": ">=20"
   },

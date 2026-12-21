@@ -1,13 +1,13 @@
 // tests/timeline.test.mjs — lib/timeline.mjs 单元测试（node --test）
 // 依据 docs/CONTRACT.md：validateFilm / compileCaptions / captionTimingErrors /
-// SHOT_TYPES / CAPTION_PARAMS（定版参数锁定）。
+// SHOT_TYPES / CAPTION_PARAMS（规范参数锁定）。
 //
 // 词级时码格式（lib 已文档化形状）：
 //   wordTimings = { [lineId]: [{word, start, end}, ...] }
-// 注意：原版 core/tts/asr_check.py 写出的 words.json 是元组形
+// 注意：core/tts/asr_check.py 写出的 words.json 是元组形
 //   { [lineId]: [[word, startSec, endSec], ...] }，见文末兼容性测试。
 // caption.clause = { line, startWord, endWord }，下标为该行内词序（含两端）。
-// 编译规则（代应定版）：t0 = max(0, 首词 start - leadIn 0.2)，
+// 编译规则（本技能规范）：t0 = max(0, 首词 start - leadIn 0.2)，
 //   t1 = 末词 end + holdAfter 0.4，且不越过下一条字幕的 t0（鸟片旧做法）。
 // 编译后的 caption 必须保留 id/zh/en/clause，否则 captionTimingErrors 无从核对。
 import test from 'node:test';
@@ -22,7 +22,7 @@ const libExists = existsSync(libPath);
 const lib = libExists ? await import(libPath) : null;
 const skip = libExists ? false : 'lib/timeline.mjs 尚未就绪（等待整合后运行）';
 
-// 代应定版参数（CONTRACT「字幕定版参数」），逐项锁定，改动必须先经代应确认。
+// 本技能规范参数（CONTRACT「字幕规范参数」），逐项锁定，改动必须先经用户确认。
 const LOCKED_PARAMS = {
   chunkStagger: 0.22, // 语块错峰
   chunkIn: 0.38,      // 语块入场时长
@@ -93,11 +93,11 @@ test('lib/timeline.mjs 存在且导出契约 API', () => {
   assert.ok(lib.CAPTION_PARAMS, '应导出 CAPTION_PARAMS');
 });
 
-test('CAPTION_PARAMS 定版参数锁定', { skip }, () => {
+test('CAPTION_PARAMS 规范参数锁定', { skip }, () => {
   for (const [k, v] of Object.entries(LOCKED_PARAMS)) {
-    assert.deepEqual(lib.CAPTION_PARAMS[k], v, `CAPTION_PARAMS.${k} 应为 ${v}（定版，勿擅改）`);
+    assert.deepEqual(lib.CAPTION_PARAMS[k], v, `CAPTION_PARAMS.${k} 应为 ${v}（规范，勿擅改）`);
   }
-  // 若实现额外暴露字重/阴影/黄块间距，同样锁定代应定版值：900 字重、无阴影。
+  // 若实现额外暴露字重/阴影/黄块间距，同样锁定本技能规范值：900 字重、无阴影。
   const p = lib.CAPTION_PARAMS;
   if ('zhWeight' in p) assert.equal(p.zhWeight, 900);
   if ('fontWeight' in p) assert.equal(p.fontWeight, 900);
@@ -266,7 +266,7 @@ test('连续口播封顶停留属例外：下一句紧跟时不报停留不足',
   assert.deepEqual(lib.captionTimingErrors(caps, words), [], '连续口播封顶不应报错');
 });
 
-test('compileCaptions 接受原版 words.json 元组格式（兼容性缺口）', { skip }, () => {
+test('compileCaptions 接受words.json 元组格式（兼容性缺口）', { skip }, () => {
   // core/tts/asr_check.py 写出 {lineId: [[word, start, end], ...]}。
   // 若此测试失败，说明 lib 尚不能直吃 ASR 产物，需在 normWord 增加元组分支
   // 或由 tools/cn.py 转换——二选一，由协调者定，不要静默绕过。

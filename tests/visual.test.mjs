@@ -1,8 +1,8 @@
 // tests/visual.test.mjs — 视觉系统锁定（node --test）
-// 默认视觉 = 原版账本 ledger（#151512 + 色义 + 暖调色）；深蓝星尘只是具名预设
-// look:'aurora-night'，须显式选用。极光选题 kind 不在共享库，在示例工程
+// 默认视觉 = 账本 ledger（#151512 + 色义 + 暖调色）；深蓝星尘只是具名预设
+// look:'aurora-night'，须显式选用。选题 kind 不在共享库，在示例工程
 // examples/rebuild-aurora/custom.js 注册；地图/文件 fail-closed（无真实底图/
-// bbox 抛错）；freeze 时间码 chip 默认开；字幕代应定版参数锁定。
+// bbox 抛错）；freeze 时间码 chip 默认开；字幕本技能规范参数锁定。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -54,7 +54,7 @@ function engineFor(shots, captions, opts = {}) {
 }
 const LEDGER_SHOT = [{ id: 's', a: 0, b: 4, type: 'ledger', params: { rows: [] } }];
 
-test('默认视觉 = 原版账本 ledger（VISUAL_PARAMS 恒为 ledger）', () => {
+test('默认视觉 = 账本 ledger（VISUAL_PARAMS 恒为 ledger）', () => {
   assert.equal(VISUAL_PARAMS, LOOKS.ledger);
   assert.equal(VISUAL_PARAMS.name, 'ledger');
   assert.equal(VISUAL_PARAMS.bgMid, '#151512');
@@ -83,7 +83,7 @@ test('aurora-night 是显式预设，不是默认；未知 look 抛错', () => {
   assert.throws(() => engineFor(LEDGER_SHOT, [], { meta: { look: 'nope' } }), /未知 look/);
 });
 
-test('字幕定版参数锁定（代应版）', () => {
+test('字幕规范参数锁定（规范版）', () => {
   assert.equal(CAPTION_PARAMS.chunkStagger, 0.22);
   assert.equal(CAPTION_PARAMS.chunkIn, 0.38);
   assert.equal(CAPTION_PARAMS.scaleFrom, 1.12);
@@ -99,7 +99,7 @@ test('字幕定版参数锁定（代应版）', () => {
   assert.equal(CAPTION_PARAMS.zhY, 948);
   assert.equal(CAPTION_PARAMS.enY, 1014);
   assert.equal(CAPTION_PARAMS.minFit, 0.82, '长句缩小下限');
-  assert.equal(CAPTION_PARAMS.shadowBlur, 20, '原版 20px 软阴影（单层防重影）');
+  assert.equal(CAPTION_PARAMS.shadowBlur, 20, '20px 软阴影（单层防重影）');
   assert.equal(CAPTION_PARAMS.honey, '#FFC21A');
   assert.equal(CAPTION_PARAMS.ivory, '#F7F5EF');
   assert.equal(CAPTION_PARAMS.ink, '#0E0E0C');
@@ -116,7 +116,7 @@ test('转场固定集（集外抛错）', () => {
   assert.throws(() => engine.render(1), /不在固定集/);
 });
 
-test('共享库只留通用组件，极光选题 kind 不在共享库', () => {
+test('共享库只留通用组件，选题 kind 不在共享库', () => {
   const { engine } = engineFor(LEDGER_SHOT);
   for (const name of ['captionCard', 'bug', 'sourceTag', 'credit', 'veil', 'ledger', 'num',
     'bigNumber', 'hook', 'footage', 'photo', 'lineChart', 'barChart', 'ledgerCard', 'dataRows',
@@ -134,7 +134,7 @@ test('共享库只留通用组件，极光选题 kind 不在共享库', () => {
   assert.ok(textsOf(bad.calls).some(s => s.includes('未注册')), '未注册 kind 应画报错面板');
 });
 
-test('极光 kind 在示例 custom.js 注册后可渲染（aurora-night）', async () => {
+test('选题 kind 在示例 custom.js 注册后可渲染（aurora-night）', async () => {
   const { register } = await import('../examples/rebuild-aurora/custom.js');
   const customShots = {};
   register((name, fn) => { customShots[name] = fn; });
@@ -238,7 +238,7 @@ test('freeze：黄角框 + 时间码 chip 默认开，显式 false 才关', () =
     params: { freezeAt: .5, focus: [960, 440], box: [800, 500] } }]);
   on.engine.render(2);
   assert.ok(stylesOf(on.calls).includes('#FFC21A'), '应画黄色角框');
-  assert.ok(/\d{2}:\d{2}/.test(textsOf(on.calls).join('')), '时间码 chip 默认开（原版）');
+  assert.ok(/\d{2}:\d{2}/.test(textsOf(on.calls).join('')), '时间码 chip 默认开');
   const off = engineFor([{ id: 'f', a: 0, b: 4, type: 'freeze', asset: 'x.jpg',
     params: { freezeAt: .5, timecodeChip: false } }]);
   off.engine.render(2);

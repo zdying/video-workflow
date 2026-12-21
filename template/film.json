@@ -2,7 +2,7 @@
  "_comment": "字幕新闻工程数据（合法示范）：字幕只用 clause 锚点、无手写 t0/t1，时间由词级时码编译（cn.py validate 生成 film.compiled.json，main.js 只读编译产物）；120 BPM 半拍网格切点；动态实拍 9s/18s=50%（另 hook 背景实拍 2.5s），数据卡/文件不连续超限；每镜 credit/source 齐全。素材路径为占位，换真实授权素材并在 SOURCES.md 登记。",
  "version": 1,
  "meta": {
-  "_comment": "look 默认 ledger（原版账本），不写即 ledger；aurora-night 须显式选用。角标三段式：bugZh 频道名黄块 + bugTopicZh 主题中文 + bugEn 主题英文。",
+  "_comment": "look 默认 ledger（账本），不写即 ledger；aurora-night 须显式选用。角标三段式：bugZh 频道名黄块 + bugTopicZh 主题中文 + bugEn 主题英文。",
   "titleZh": "示例标题",
   "titleEn": "Example Title",
   "look": "ledger",
@@ -245,9 +245,9 @@
   }
  ],
  "music": {
-  "_comment": "120 BPM；采样配乐默认（renderer:sampler，mix.py 用 core/audio/sampler.py，缺采样包报错提示按乐器 fetch，不回退合成）；thin=转折收薄不断乐；foley 只跟图形动作，无 whoosh/铃音/叮声。",
+  "_comment": "120 BPM；合成配乐默认（renderer:original-synth，固定构成 kick/hat/bass/arp/pad+重击，数字滚轮固定 tick）；采样配乐可选，用户确认后才改 renderer:sampler 并写 samplerApproved:true；thin=转折收薄不断乐；foley 只跟图形动作，无 whoosh/铃音/叮声。",
   "bpm": 120,
-  "renderer": "sampler",
+  "renderer": "original-synth",
   "instruments": [
    "drum_kit",
    "electric_bass",

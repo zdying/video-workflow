@@ -1,0 +1,5 @@
+# NOTICE
+
+本技能的 `core/` 工具与部分组件代码源自 Lemo-Opuscar（Lemomo / SecondFirst Pty Ltd, trading as LemoLab），来源仓库 https://github.com/lemomo-ai/lemo-opuscar 。适用许可证见根目录 `LICENSE`、`LICENSES/` 与 `REUSE.toml`；大体积公共资源（配音模型、乐器采样等）由 `scripts/fetch.sh` 按 `scripts/assets.json` 从该仓库的 assets 发布下载，各资源自身许可证见 `LICENSES/` 与下载包内说明。
+
+除上述署名与许可证要求外，本技能的规范、流程与参数以 `SKILL.md` 与 `docs/` 为准，自成一套，不依赖来源项目运行。

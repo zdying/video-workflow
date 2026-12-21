@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""混音模板：采样配乐（sampler）+ 拟音事件 + 配音 ducking → out/mix.wav（48kHz 立体声）。
+"""混音模板：合成配乐（original-synth，默认）+ 拟音事件 + 配音 ducking → out/mix.wav（48kHz 立体声）。
 响度由 mux 阶段定到 -14 LUFS（core/render/mux.sh 两遍 loudnorm），本脚本只做平衡。
 
 读: ../film.json（meta.dur / music{bpm,chords,thin,silences,hits,foley,renderer,instruments}
     / voice.starts）+ audio/lines.json + audio/vo/<id>.wav（缺行警告并留空，不假装有配音）
-配乐默认且只用采样渲染：core/audio/sampler.py 按乐器名取真实采样，缺哪个采样库
-只 fetch 那个库（sampler.ensure 按需下载），不全量下载、不回退纯合成。
-film.music.renderer 必须为 "sampler"，否则报错。技能定位：环境变量 CN_SKILL，
+配乐默认合成（固定构成：120BPM kick/hat/八分 bass/十六分 marimba-like arp/pad
++钩子/转折重击+结尾和弦，参数固定不随片改音色）。采样配乐（sampler）为可选，
+须用户确认后才在 film.json 写 renderer:"sampler" 与 samplerApproved:true。技能定位：环境变量 CN_SKILL，
 或工程在技能内时相对路径 ../../，或向上查找含 core/audio/sampler.py 的目录。
-声音规则（代应定版）:
+声音规则（本技能规范）:
   - 120 BPM（切点半拍网格）；配乐连续推进，旁白下 ducking 压低不断；
   - 转折收薄（thin 段去鼓与律动、留低音与铺底），不断乐、不留只有环境声；
   - 拟音只跟图形动作（slam/rattle 数字滚轮/shutter 对焦+快门/stamp/marker/pop…）；
   - 不要 whoosh、不要叮声/铃音点缀（glockenspiel/vibraphone 等乐器亦禁）——出现即报错；
   - 静默只用设计静默（music.silences）。
-乐器映射（采样）：pad→cellos、bass→electric_bass、pluck→marimba、
+采样可选映射：pad→cellos、bass→electric_bass、pluck→marimba、
 kick/hat→drum_kit（kick_drum_left / hi_hat_closed），重音加 contrabass。
 """
 import json, math, os, random, struct, sys, wave
@@ -33,8 +33,11 @@ BANNED = {"whoosh", "ding", "bell", "chime", "glockenspiel", "vibraphone",
           "celesta", "nepal_bells"}
 if BPM != 120:
     sys.exit(f"mix.py: bpm 必须为 120（半拍切点网格），收到 {BPM}")
-if MUSIC.get("renderer", "sampler") != "sampler":
-    sys.exit('mix.py: music.renderer 必须为 "sampler"（采样配乐默认，不用合成回退）')
+RENDERER = MUSIC.get("renderer", "original-synth")
+if RENDERER not in ("original-synth", "sampler"):
+    sys.exit(f'mix.py: music.renderer={RENDERER} 非法（默认 original-synth 合成配乐）')
+if RENDERER == "sampler" and MUSIC.get("samplerApproved") is not True:
+    sys.exit('mix.py: 采样配乐须用户确认（film.json 写 samplerApproved:true）；默认用合成配乐')
 _banned_inst = BANNED & set(MUSIC.get("instruments") or [])
 if _banned_inst:
     sys.exit(f"mix.py: 乐器 {sorted(_banned_inst)} 违反声音规则（不要铃音点缀）")
@@ -144,6 +147,68 @@ def build_score():
         n(float(t), "drum_kit", "kick_drum_left", 0.25, 1.0)
 
 
+
+# ---------------------------------------------------------------- 合成配乐（默认，参数照示例构成 mix.py 固定）
+ROOT_FREQ = {"A": 110.0, "F": 87.31, "G": 98.0, "C": 130.81, "D": 73.42, "E": 82.41, "Bb": 58.27, "B": 123.47}
+SCALE = [220, 261.63, 329.63, 392, 440, 523.25, 659.25]
+
+def _env(n, a=0.005, d=0.2):
+    return [min(1, (i / SR) / a) * math.exp(-(i / SR) / d) for i in range(n)]
+
+def synth_tone(freq, dur, decay=0.25, harmonics=(1, 0.4, 0.15)):
+    n = int(dur * SR); e = _env(n, 0.004, decay); x = array("f", bytes(4 * n))
+    for i in range(n):
+        x[i] = e[i] * sum(h * math.sin(2 * math.pi * freq * k * i / SR) for k, h in enumerate(harmonics, 1))
+    return x
+
+def synth_kick():
+    n = int(0.28 * SR); x = array("f", bytes(4 * n)); ph = 0.0
+    for i in range(n):
+        t = i / SR; f = 120 * math.exp(-t * 18) + 45; ph += 2 * math.pi * f / SR
+        x[i] = math.sin(ph) * math.exp(-t * 14)
+    return x
+
+def synth_hat(open_=False):
+    dur = 0.18 if open_ else 0.05; n = int(dur * SR); x = array("f", bytes(4 * n)); prev = 0.0
+    for i in range(n):
+        v = random.uniform(-1, 1); x[i] = (v - prev) * math.exp(-(i / SR) / (0.06 if open_ else 0.018)); prev = v
+    return x
+
+def synth_pad(root):
+    n = int(2.0 * SR); x = array("f", bytes(4 * n))
+    for i in range(n):
+        tt = i / SR
+        x[i] = (math.sin(2 * math.pi * root * 2 * tt) + 0.6 * math.sin(2 * math.pi * root * 3 * tt)) * min(1, tt / 0.4) * min(1, (2 - tt) / 0.4)
+    return x
+
+def render_synth(b):
+    """120BPM 固定构成；thin 段去鼓与律动留 bass+pad；hits 钩子/转折重击、end 结尾和弦。"""
+    beat = 0; t = 0.0
+    while t < DUR - 1e-6:
+        ch = chord_at(t) or ("A", "m"); root = ROOT_FREQ.get(ch[0], 110.0)
+        bar = int(t // 2) % 4; thin = in_ranges(t, THIN) or in_ranges(t, SIL)
+        if not thin and beat % 2 == 0: put(b, synth_kick(), t, 0.9)
+        if not thin: put(b, synth_hat(beat % 8 == 7), t + 0.25, 0.16)
+        put(b, synth_tone(root, 0.24, 0.16, (1, 0.5, 0.2)), t, 0.30 if thin else 0.42)
+        if not thin:
+            put(b, synth_tone(root * 1.5 if beat % 4 == 3 else root, 0.24, 0.16, (1, 0.5, 0.2)), t + 0.25, 0.30)
+            for s16 in range(4):
+                if (beat * 4 + s16) % 3 != 1:
+                    note = SCALE[(beat * 2 + s16 + bar) % len(SCALE)] * 2
+                    put(b, synth_tone(note, 0.22, 0.09, (1, 0.25)), t + s16 * 0.125, 0.10)
+        if beat % 4 == 0: put(b, synth_pad(root), t, 0.10)
+        beat += 1; t = round(t + BEAT, 6)
+    for name, ht in (MUSIC.get("hits") or {}).items():
+        ht = float(ht)
+        if name == "end":
+            for f, h, g in [(110, (1, 0.6, 0.3), 0.5), (164.81, (1, 0.5), 0.35), (220, (1, 0.5), 0.35)]:
+                put(b, synth_tone(f, 3.5, 1.4, h), ht, g)
+        elif name == "turn":
+            put(b, synth_kick(), ht, 1.3); put(b, synth_tone(220, 1.4, 0.6, (1, 0.5, 0.25)), ht, 0.45)
+        else:  # hook 等
+            put(b, synth_kick(), ht, 1.2); put(b, synth_tone(110, 1.2, 0.5, (1, 0.6, 0.3)), ht, 0.5)
+    print("mix.py: 合成配乐（120BPM kick/hat/bass/arp/pad）", file=sys.stderr)
+
 def render_events(events, b):
     """采样渲染：sampler.render 按乐器按需 fetch 缺失采样库（只下用到的库）。
     缺库且无法下载时 sampler 抛错并给出手动 fetch 命令——不静默回退合成。"""
@@ -179,10 +244,12 @@ def foley(b):
             put(b, thump(0.18), t, 0.8); put(b, noise(0.06, 0.5), t, 0.35)
         elif typ == "tick":
             put(b, noise(0.03, 0.8), t, 0.30)
-        elif typ == "rattle":  # 数字滚轮：快速小 tick 串（保留）
+        elif typ == "rattle":  # 数字滚轮：1800Hz tick、每 45ms 一下、增益 0.35
+            tick = synth_tone(1800, 0.03, 0.012, (1,))
+            for i in range(len(tick)): tick[i] *= 0.5
             tt = t
             while tt < t + d:
-                put(b, noise(0.025, 0.85), tt, 0.22); tt += 0.055
+                put(b, tick, tt, 0.35); tt += 0.045
         elif typ == "shutter":  # 对焦确认 + 快门咔嚓（完整两段，不只加一半）
             put(b, noise(0.04, 0.7), t, 0.25)
             put(b, noise(0.05, 0.9), t + 0.12, 0.45); put(b, noise(0.04, 0.9), t + 0.19, 0.35)
@@ -221,9 +288,11 @@ def read_wav(path):
 
 
 def main():
-    build_score()
     music_b, voice_b = buf(), buf()
-    render_events(E, music_b)
+    if RENDERER == "sampler":
+        build_score(); render_events(E, music_b)
+    else:
+        render_synth(music_b)
     foley(music_b)
     starts = (FILM.get("voice") or {}).get("starts") or {}
     lines_p = os.path.join(H, "lines.json")
@@ -239,7 +308,7 @@ def main():
         placed += 1
     if missing:
         print(f"mix.py: 警告 配音缺失 {missing}（先跑 cn.py voice），对应段落只有配乐", file=sys.stderr)
-    # ducking：配音活动包络把配乐压到约 45%（-7dB），不断乐（STYLE §7）
+    # ducking：配音活动包络把配乐压到约 45%（-7dB），不断乐
     env = array("f", bytes(4 * N)); cur = 0.0
     attack, release = 1 - math.exp(-1 / (0.01 * SR)), 1 - math.exp(-1 / (0.25 * SR))
     for i in range(N):
@@ -262,7 +331,7 @@ def main():
     with wave.open(dest, "wb") as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(bytes(frames))
     print(f"mix.py: {dest} 时长 {DUR}s 配音 {placed}/{len(lines)} 行 峰值 {peak:.3f}"
-          f"{'（已限幅增益 %.2f）' % gain if gain < 1 else ''} 采样配乐")
+          f"{'（已限幅增益 %.2f）' % gain if gain < 1 else ''} 合成配乐" if RENDERER != "sampler" else "采样配乐")
 
 
 if __name__ == "__main__":

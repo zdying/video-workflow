@@ -2,7 +2,7 @@
 // （或 type:"custom:demoBadge"）的镜头走这里。
 // registerShot(名, fn)：fn 收到 {ctx,t,shot,lt,u,W,H,components,helpers,pushText}
 //   lt 镜头内秒，u 镜头进度 0-1；components/helpers 为共享库组件与工具。
-// 选题专属 kind（如极光 solarWind）只写在本工程 custom.js，不进共享库。
+// 选题专属 kind（如太阳风 solarWind）只写在本工程 custom.js，不进共享库。
 // 不需要定制镜头时保持原样（注册了没被引用无副作用）。
 export function register(registerShot) {
   registerShot('demoBadge', ({ ctx, shot, u }) => {

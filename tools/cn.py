@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cn.py — daiying-caption-news 一条命令 CLI（Python 标准库优先）。
+"""cn.py — caption-news 一条命令 CLI（Python 标准库优先）。
 
 子命令:
   new <dir>            从 template/ 复制新片工程（不覆盖已有非空目录）
@@ -34,7 +34,7 @@ all/storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。
   新版 main.js（已含 film.compiled.json 字样）不回写，源 film.json 只留 clause。
   手写 t0/t1 与编译值偏差 >0.15s 时 validate 直接报错，不会回写覆盖了事。
 
-路径以技能目录为根（本文件上两级），不依赖 ~/lemo-opuscar。
+路径以技能目录为根（本文件上两级），不依赖技能外目录。
 环境变量: CN_SKILL 覆盖技能目录; CN_PY 指定带 numpy/soundfile 的 python（配音/混音用）;
           WORKERS 渲染并行数（默认 3）。
 失败时非零退出并说明哪一步失败。
@@ -44,7 +44,7 @@ import urllib.parse, urllib.request, wave
 from pathlib import Path
 
 SKILL = Path(os.environ.get("CN_SKILL") or Path(__file__).resolve().parent.parent)
-FONT_FACES = [  # 与原版 demo tools/fonts.sh 一致（OFL）；源字体全量在 assets/fonts/
+FONT_FACES = [  # 与字体清单 一致（OFL）；源字体全量在 assets/fonts/
     # （scripts/resources.sh 一次下载），子集本地生成，不再每支联网下载。
     # (源字体文件, 字重, 子集文件名)
     ("NotoSansSC-wght.ttf", 900, "sc900.woff2"),
@@ -129,7 +129,7 @@ def atomic_write_json(p: Path, obj):
 
 # ---------------------------------------------------------------- 配音产物
 def load_lines(proj, step="voice"):
-    """audio/lines.json 必填；语速 1.1–1.17 硬校验（定版），id 唯一、text 非空。"""
+    """audio/lines.json 必填；语速 1.1–1.17 硬校验（规范），id 唯一、text 非空。"""
     lines_p = proj / "audio/lines.json"
     if not lines_p.exists():
         raise StepError(step, f"找不到 {lines_p}（配音行必填，先写 lines.json 再跑 cn.py voice）")
@@ -148,7 +148,7 @@ def load_lines(proj, step="voice"):
         seen.add(l["id"])
         sp = l.get("speed")
         if not isinstance(sp, (int, float)) or not (1.1 <= sp <= 1.17):
-            raise StepError(step, f"配音行 {l['id']} 语速 speed={sp} 不在定版 1.1–1.17（lines.json 须显式写 speed）")
+            raise StepError(step, f"配音行 {l['id']} 语速 speed={sp} 不在规范 1.1–1.17（lines.json 须显式写 speed）")
     return lines
 
 
@@ -733,7 +733,7 @@ def require_core(step, *names):
     for n in names:
         if not (SKILL / "core/render" / n).exists():
             raise StepError(step, f"core/render/{n} 缺失（技能目录 {SKILL}）。先跑 sh {SKILL}/scripts/setup.sh deps，"
-                            "或确认 core/ 已复制完整。未回退到 ~/lemo-opuscar。")
+                            "或确认 core/ 完整。未回退到技能外目录。")
 
 
 def require_page(proj, step):
@@ -795,15 +795,17 @@ def fingerprint(proj, film, a, b):
     return h.hexdigest()[:16]
 
 
-def render_range(proj, film, a, b, out_mp4, step):
+def render_range(proj, film, a, b, out_mp4, step, size=None):
     """渲染 [a,b) 秒画面（无声）到 out_mp4。页面契约：?t0=&t1= 分段 +
     ?film=film.compiled.json 编译后 film（main.js 应支持 film 参数；
     未支持时靠 write_back_compiled 回写的 film.json 保证时码一致）。"""
     require_core(step, "video.mjs")
     fps = (film.get("meta") or {}).get("fps", 30)
-    run(["node", SKILL / "core/render/video.mjs", proj, "--fps", fps,
-         "--workers", os.environ.get("WORKERS", "3"),
-         "--q", f"t0={a}&t1={b}&film={COMPILED_NAME}", "--out", out_mp4], step, cwd=SKILL)
+    cmd = ["node", SKILL / "core/render/video.mjs", proj, "--fps", fps,
+           "--workers", os.environ.get("WORKERS", "3"),
+           "--q", f"t0={a}&t1={b}&film={COMPILED_NAME}", "--out", out_mp4]
+    if size: cmd += ["--size", size]
+    run(cmd, step, cwd=SKILL)
 
 
 def write_srt(proj, compiled_film, dest):
@@ -904,7 +906,7 @@ def mix_and_mux(proj, film, video_mp4, final_mp4, step, enforce_loudness=True):
     return final_mp4
 
 
-def cmd_render(proj, sample_dur=None):
+def cmd_render(proj, sample_dur=None, sample_size="960x540"):
     step = "sample" if sample_dur else "render"
     result = cmd_validate(proj)          # 编译+审计+配音产物，fail-closed
     require_fonts(proj, step)
@@ -924,12 +926,12 @@ def cmd_render(proj, sample_dur=None):
     segs = []
     for a, b in ranges:
         fp = fingerprint(proj, compiled, a, b)
-        seg = cache / f"seg-{a:.2f}-{b:.2f}-{fp}.mp4"
+        seg = cache / f"seg-{a:.2f}-{b:.2f}-{sample_size if sample_dur else 'full'}-{fp}.mp4"
         if seg.exists() and seg.stat().st_size > 0:
             log(step, f"缓存命中 {a:.2f}-{b:.2f}s ({fp})")
         else:
             tmp = cache / f".tmp-{fp}.mp4"
-            render_range(proj, compiled, a, b, tmp, step)
+            render_range(proj, compiled, a, b, tmp, step, size=sample_size if sample_dur else None)
             tmp.rename(seg)
             log(step, f"已渲染 {a:.2f}-{b:.2f}s ({fp})")
         segs.append(seg)
@@ -1230,7 +1232,7 @@ def cmd_all(proj):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="cn.py", description="daiying-caption-news 一条命令 CLI")
+    ap = argparse.ArgumentParser(prog="cn.py", description="caption-news 一条命令 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("new", "validate", "fonts", "voice", "storyboard", "sample",
                  "render", "cover", "srt", "check", "all"):
@@ -1243,6 +1245,7 @@ def main(argv=None):
                            help="已禁用：无 ASR 词级时码不许校验/渲染（传了直接报错）")
         if name == "sample":
             p.add_argument("--dur", type=float, default=30.0)
+            p.add_argument("--size", default="960x540", help="样片低清尺寸（整片工程截取渲染）")
         if name == "check":
             p.add_argument("--file", default=None)
             p.add_argument("--expect-dur", type=float, default=None)
@@ -1263,7 +1266,7 @@ def main(argv=None):
             elif args.cmd == "fonts": cmd_fonts(proj, args.force)
             elif args.cmd == "voice": cmd_voice(proj, args.force, asr=not args.no_asr)
             elif args.cmd == "storyboard": cmd_storyboard(proj)
-            elif args.cmd == "sample": cmd_render(proj, sample_dur=args.dur)
+            elif args.cmd == "sample": cmd_render(proj, sample_dur=args.dur, sample_size=args.size)
             elif args.cmd == "render": cmd_render(proj)
             elif args.cmd == "cover": cmd_cover(proj, at=args.at, out=args.out)
             elif args.cmd == "srt": cmd_srt(proj, out=args.out)

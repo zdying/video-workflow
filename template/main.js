@@ -1,6 +1,6 @@
 // 字幕新闻工程入口：加载编译产物 film.compiled.json + 技能共享库 lib/caption-news.js，
 // 暴露页面契约 window.DUR / window.render(t) / window.READY / window.EV / window.TEXTS()
-// 与原版 lemo-opuscar core/render 工具契约一致（video.mjs / still.mjs / readcheck.mjs / events.mjs）。
+// 与core/render 工具契约一致（video.mjs / still.mjs / readcheck.mjs / events.mjs）。
 //
 // 编译接口约定（与 cn.py 的约定，改一处须同步另一处）：
 //   输入 film.json：字幕只写 clause 锚点 {line,startWord,endWord}，无手写 t0/t1。

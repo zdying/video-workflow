@@ -5,6 +5,6 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 CN_SKILL=${CN_SKILL:-__CN_SKILL__}
 [ -f "$CN_SKILL/tools/cn.py" ] || CN_SKILL=$(cd "$HERE/../.." && pwd)
-[ -f "$CN_SKILL/tools/cn.py" ] || { echo "找不到技能目录（tools/cn.py）：设置 CN_SKILL=<daiying-caption-news 技能根>"; exit 1; }
+[ -f "$CN_SKILL/tools/cn.py" ] || { echo "找不到技能目录（tools/cn.py）：设置 CN_SKILL=<caption-news 技能根>"; exit 1; }
 export CN_SKILL
 exec python3 "$CN_SKILL/tools/cn.py" "${1:-all}" "$HERE" ${2:+--dur "$2"}
