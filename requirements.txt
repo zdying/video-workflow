@@ -1,0 +1,9 @@
+# Core tier: sound effects, the mix, subtitles, contact sheets. Install: sh scripts/setup.sh deps
+# More tiers: requirements-voice.txt (deps voice), requirements-music.txt (deps music), requirements-dev.txt (maintainers, not copied into this skill; see docs/COPY-MANIFEST.md).
+numpy
+scipy
+soundfile
+soxr
+pillow
+fonttools
+brotli

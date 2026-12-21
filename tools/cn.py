@@ -1,0 +1,1279 @@
+#!/usr/bin/env python3
+"""cn.py — daiying-caption-news 一条命令 CLI（Python 标准库优先）。
+
+子命令:
+  new <dir>            从 template/ 复制新片工程（不覆盖已有非空目录）
+  validate <project>   fail-closed 校验：lib/timeline.mjs validateFilm + compileCaptions
+                       编译 + 词级时码审计（覆盖率/en 对应/停留）+ 配音产物新鲜度
+                       （lines/starts/wav/words/manifest 哈希）+ 素材存在性。
+                       成功写 <project>/film.compiled.json（编译后 film，见下）。
+  fonts <project>      扫描全部文本生成字体子集清单，下载 OFL 子集并做 cmap 缺字校验
+  voice <project>      调用 core/tts 生成配音 + ASR 词级时码，写 voice-manifest.json
+                       （wav/words/lines 哈希绑定；--no-asr 已禁用，传了直接报错）
+  storyboard <project> 先 validate+fonts，再每镜中点帧拼总览图
+  sample <project>     渲染样片（默认前 30 秒，--dur 可调）
+  render <project>     分段渲染（指纹缓存）+ 混音 + mux + srt + 封面 poster.jpg
+  cover <project>      单独产封面 out/poster.jpg（still 抽帧 + 标题叠加）
+  srt <project>        由编译字幕产 srt（条数与 captions 一致性校验）
+  check <project>      逐秒帧/黑帧/静默/响度/时长检测；有 issues 非零退出
+  all <project>        fonts → voice → validate → storyboard → render → check
+                       （任一步失败非零退出，不报「全部完成」）
+
+fail-closed 原则：lib/timeline.mjs 缺失/调用失败硬报错，绝不回退弱校验；
+无 words、无 clause、voicePlaceholder、--no-asr 在 validate/render/sample/
+all/storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。
+
+编译产物接口约定（供 template/main.js 对齐）：
+  cn.py 在 validate 成功后写 <project>/film.compiled.json = 源 film.json 的
+  完整副本，仅 captions 换成 compileCaptions 编译结果（带 t0/t1，保留 clause），
+  并加 _compiled:{by,wordsSha256} 元信息。渲染/分镜/封面时 cn.py 传
+  ?film=film.compiled.json 给页面；main.js 应支持 ?film=<相对路径> 且默认
+  film.compiled.json（不存在报错、不回退 film.json）。旧工程的 main.js 若还
+  只 fetch film.json，cn.py 把编译 t0/t1 回写 film.json captions（只动
+  t0/t1/dwellException），保证它读到的也是编译时码、不静默丢字幕；
+  新版 main.js（已含 film.compiled.json 字样）不回写，源 film.json 只留 clause。
+  手写 t0/t1 与编译值偏差 >0.15s 时 validate 直接报错，不会回写覆盖了事。
+
+路径以技能目录为根（本文件上两级），不依赖 ~/lemo-opuscar。
+环境变量: CN_SKILL 覆盖技能目录; CN_PY 指定带 numpy/soundfile 的 python（配音/混音用）;
+          WORKERS 渲染并行数（默认 3）。
+失败时非零退出并说明哪一步失败。
+"""
+import argparse, copy, hashlib, json, os, re, shutil, subprocess, sys, time
+import urllib.parse, urllib.request, wave
+from pathlib import Path
+
+SKILL = Path(os.environ.get("CN_SKILL") or Path(__file__).resolve().parent.parent)
+FONT_FACES = [  # 与原版 demo tools/fonts.sh 一致（OFL）；源字体全量在 assets/fonts/
+    # （scripts/resources.sh 一次下载），子集本地生成，不再每支联网下载。
+    # (源字体文件, 字重, 子集文件名)
+    ("NotoSansSC-wght.ttf", 900, "sc900.woff2"),
+    ("NotoSansSC-wght.ttf", 500, "sc500.woff2"),
+    ("InterTight-wght.ttf", 800, "it800.woff2"),
+    ("InterTight-wght.ttf", 500, "it500.woff2"),
+    ("InterTight-Italic-wght.ttf", 600, "it600i.woff2"),
+]
+FONT_EXTRA = "0123456789%+·—–−≈×“”…，。：；？！、（）《》「」"
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+ASSET_KEYS = {"asset", "frames", "bgAsset", "bgFrames", "sunAsset", "earthAsset",
+              "image", "photo", "src", "still", "poster"}
+COMPILED_NAME = "film.compiled.json"
+
+
+class StepError(Exception):
+    def __init__(self, step, msg):
+        super().__init__(msg); self.step = step
+
+
+def log(step, msg): print(f"[{step}] {msg}", flush=True)
+
+
+def run(cmd, step, cwd=None, env=None, capture=False):
+    log(step, "$ " + " ".join(str(c) for c in cmd))
+    e = dict(os.environ); e.update(env or {})
+    e.setdefault("LIB", str(SKILL)); e.setdefault("CN_SKILL", str(SKILL))
+    r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=e,
+                       capture_output=capture, text=True)
+    if r.returncode != 0:
+        tail = (r.stderr or r.stdout or "").strip().splitlines()[-5:] if capture else []
+        raise StepError(step, f"命令失败（exit {r.returncode}）: {' '.join(str(c) for c in cmd)}"
+                        + ("\n" + "\n".join(tail) if tail else ""))
+    return r
+
+
+def py_bin():
+    for c in [os.environ.get("CN_PY"), SKILL / ".venv/bin/python", sys.executable]:
+        if c and Path(c).exists():
+            return str(c)
+    return sys.executable
+
+
+def load_film(proj):
+    p = proj / "film.json"
+    if not p.exists():
+        raise StepError("load", f"找不到 {p}（工程目录应含 film.json，可用 cn.py new <dir> 创建）")
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as ex:
+        raise StepError("load", f"film.json 不是合法 JSON: {ex}")
+
+
+def versioned(path: Path) -> Path:
+    """产物不覆盖：foo.mp4 → foo-v2.mp4 → foo-v3.mp4 …"""
+    if not path.exists():
+        return path
+    for i in range(2, 1000):
+        cand = path.with_name(f"{path.stem}-v{i}{path.suffix}")
+        if not cand.exists():
+            return cand
+    return path.with_name(f"{path.stem}-{int(time.time())}{path.suffix}")
+
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def atomic_write_text(p: Path, text: str):
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(p)
+
+
+def atomic_write_json(p: Path, obj):
+    atomic_write_text(p, json.dumps(obj, ensure_ascii=False, indent=1) + "\n")
+
+
+# ---------------------------------------------------------------- 配音产物
+def load_lines(proj, step="voice"):
+    """audio/lines.json 必填；语速 1.1–1.17 硬校验（定版），id 唯一、text 非空。"""
+    lines_p = proj / "audio/lines.json"
+    if not lines_p.exists():
+        raise StepError(step, f"找不到 {lines_p}（配音行必填，先写 lines.json 再跑 cn.py voice）")
+    try:
+        lines = json.loads(lines_p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as ex:
+        raise StepError(step, f"audio/lines.json 不是合法 JSON: {ex}")
+    if not isinstance(lines, list) or not lines:
+        raise StepError(step, "audio/lines.json 必须是非空数组 [{id,text,speed,voice}]")
+    seen = set()
+    for l in lines:
+        if not isinstance(l, dict) or not l.get("id") or not str(l.get("text", "")).strip():
+            raise StepError(step, f"lines.json 行非法（须含 id 与 text）: {l}")
+        if l["id"] in seen:
+            raise StepError(step, f"lines.json id 重复: {l['id']}")
+        seen.add(l["id"])
+        sp = l.get("speed")
+        if not isinstance(sp, (int, float)) or not (1.1 <= sp <= 1.17):
+            raise StepError(step, f"配音行 {l['id']} 语速 speed={sp} 不在定版 1.1–1.17（lines.json 须显式写 speed）")
+    return lines
+
+
+def wav_duration(p: Path):
+    try:
+        with wave.open(str(p), "rb") as w:
+            return w.getnframes() / w.getframerate()
+    except Exception:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                            "-of", "csv=p=0", str(p)], capture_output=True, text=True)
+        try:
+            return float(r.stdout.strip())
+        except Exception:
+            return None
+
+
+def discover_words(proj, step="validate"):
+    """词级时码定位：优先新 ASR 产物 audio/vo/words.json；
+    陈旧 audio/words.json 若与 vo 版不一致直接报错，绝不遮蔽新 ASR。"""
+    vo_words = proj / "audio/vo/words.json"
+    legacy = proj / "audio/words.json"
+    if vo_words.exists() and legacy.exists():
+        try:
+            same = json.loads(vo_words.read_text(encoding="utf-8")) == \
+                json.loads(legacy.read_text(encoding="utf-8"))
+        except Exception:
+            same = False
+        if not same:
+            raise StepError(step, "audio/words.json 与 audio/vo/words.json 不一致：陈旧词级时码会遮蔽新 ASR，"
+                            "删掉 audio/words.json（以 vo 版为准）或重跑 cn.py voice 后再校验")
+        return vo_words
+    if vo_words.exists():
+        return vo_words
+    if legacy.exists():
+        log(step, "警告: 词级时码在旧位置 audio/words.json（新 ASR 产物应在 audio/vo/words.json）")
+        return legacy
+    return None
+
+
+def check_voice_products(proj, film, lines, step="validate"):
+    """配音产物 fail-closed 核查，返回 (words_data, starts)。
+    核：voicePlaceholder、starts 与 lines 集合/顺序/重叠/片长、wav 存在、
+    words 存在且逐行非空有序不超 wav、words/wav 新鲜度（mtime + manifest 哈希绑定）。
+    manifest 由 cn.py voice 在 ASR 后写入；缺失或哈希不符一律报错重跑 voice，
+    手改 words.json / 换 wav / 改 lines 都绕不过。"""
+    meta = film.get("meta") or {}
+    if meta.get("voicePlaceholder"):
+        raise StepError(step, "meta.voicePlaceholder=true：占位配音不许校验/渲染/交付，"
+                        "删标记并跑 cn.py voice 生成真配音+ASR")
+    dur = meta.get("dur")
+    voice = film.get("voice") or {}
+    starts = voice.get("starts")
+    if not isinstance(starts, dict) or not starts:
+        raise StepError(step, "film.voice.starts 缺失（配音行混音起点必填，mix.py 与字幕编译共用同一来源）")
+    line_ids = [l["id"] for l in lines]
+    if set(starts) != set(line_ids):
+        raise StepError(step, f"film.voice.starts 行集合 {sorted(starts)} 与 audio/lines.json {line_ids} 不一致"
+                        "（starts 须与实际混音行一一对应，不多不少）")
+    vo = proj / "audio/vo"
+    wav_durs, full_wav_durs = {}, {}
+    prev_end, prev_id = 0.0, None
+    for lid in line_ids:
+        st = starts[lid]
+        if not isinstance(st, (int, float)) or st < 0:
+            raise StepError(step, f"voice.starts[{lid}]={st} 非法（须为 ≥0 的秒数）")
+        wav = vo / f"{lid}.wav"
+        if not wav.exists() or wav.stat().st_size == 0:
+            raise StepError(step, f"配音文件缺失: {wav}（先跑 cn.py voice）")
+        d = wav_duration(wav)
+        if not d or d <= 0:
+            raise StepError(step, f"配音文件读不出时长（损坏？）: {wav}")
+        # 样片截断：film.voice.clips={lineId: 秒} 声明该行只用前 N 秒（混音须同样截断），
+        # 截断点后口播词须用 voice.noCaption 明确标记，否则覆盖率审计报错。
+        clip = (voice.get("clips") or {}).get(lid)
+        if clip is not None:
+            if not isinstance(clip, (int, float)) or clip <= 0 or clip > d + 0.05:
+                raise StepError(step, f"voice.clips[{lid}]={clip} 非法（须为 0<秒≤wav 时长 {d:.2f}）")
+            d = float(clip)
+        wav_durs[lid] = d
+        full_wav_durs[lid] = wav_duration(wav)
+        if prev_id is not None and st < prev_end - 0.05:
+            raise StepError(step, f"voice.starts 偏移导致口播重叠：{lid} 起点 {st}s 早于 {prev_id} 结束 {prev_end:.2f}s"
+                            "（starts 须与实际混音起点一致、逐行不重叠）")
+        if isinstance(dur, (int, float)) and st + d > dur + 0.05:
+            raise StepError(step, f"配音行 {lid} 起点 {st}s + 时长 {d:.2f}s 超出片长 {dur}s")
+        prev_end, prev_id = st + d, lid
+    words_path = discover_words(proj, step)
+    if words_path is None:
+        raise StepError(step, "无词级时码 audio/vo/words.json：clause 字幕无法编译/审计，"
+                        "先跑 cn.py voice（ASR 产出 words.json），不许无审计渲染")
+    try:
+        words = json.loads(words_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as ex:
+        raise StepError(step, f"{words_path} 不是合法 JSON: {ex}")
+    if not isinstance(words, dict) or not words:
+        raise StepError(step, f"{words_path} 必须是 {{lineId: [[word,start,end],...]}} 非空对象")
+    if set(words) != set(line_ids):
+        raise StepError(step, f"words.json 行集合 {sorted(words)} 与 lines.json {line_ids} 不一致（重跑 cn.py voice ASR）")
+    for lid in line_ids:
+        ws = words[lid]
+        if not isinstance(ws, list) or not ws:
+            raise StepError(step, f"words.json 行 {lid} 为空（ASR 未产出词级时码，重跑 cn.py voice）")
+        prev_s = -1.0
+        for w in ws:
+            if isinstance(w, (list, tuple)) and len(w) >= 3:
+                text, s, e = w[0], w[1], w[2]
+            elif isinstance(w, dict):
+                text = w.get("word") or w.get("text") or ""
+                s = w.get("start", w.get("t0")); e = w.get("end", w.get("t1"))
+            else:
+                raise StepError(step, f"words.json 行 {lid} 词条非法: {w}")
+            if not str(text).strip() or not isinstance(s, (int, float)) or not isinstance(e, (int, float)) \
+                    or s < -0.01 or e <= s:
+                raise StepError(step, f"words.json 行 {lid} 词条非法: {w}")
+            if s < prev_s - 0.01:
+                raise StepError(step, f"words.json 行 {lid} 词时码倒退: {w}")
+            if e > full_wav_durs[lid] + 0.25:  # 截断行 words 可超出 clips（noCaption 标记段）
+                raise StepError(step, f"words.json 行 {lid} 词结束 {e}s 超出 wav 时长 {full_wav_durs[lid]:.2f}s"
+                                "（words 与 wav 不是同一版配音，重跑 cn.py voice ASR）")
+            prev_s = s
+        # 新鲜度：wav 比 words 新 → words 是旧配音的时码
+        wav = vo / f"{lid}.wav"
+        if wav.stat().st_mtime > words_path.stat().st_mtime + 1.0:
+            raise StepError(step, f"配音 {wav.name} 比词级时码 {words_path.name} 新：words 已陈旧，"
+                            "重跑 cn.py voice 做 ASR 刷新 words.json")
+    # manifest 哈希绑定（cn.py voice 写入；缺失/不符 = 产物来源不可核）
+    manifest_p = vo / "voice-manifest.json"
+    if not manifest_p.exists():
+        raise StepError(step, "缺 audio/vo/voice-manifest.json（words/wav/lines 哈希绑定记录）："
+                        "跑一次 cn.py voice（复用现有 wav，只重跑 ASR 并写 manifest）后才可校验/渲染")
+    try:
+        manifest = json.loads(manifest_p.read_text(encoding="utf-8"))
+    except Exception:
+        raise StepError(step, "audio/vo/voice-manifest.json 损坏，重跑 cn.py voice")
+    if manifest.get("wordsSha256") != sha256_file(words_path):
+        raise StepError(step, "words.json 与 voice-manifest 哈希不符（被手改或已陈旧），重跑 cn.py voice ASR")
+    if manifest.get("linesSha256") != sha256_file(proj / "audio/lines.json"):
+        raise StepError(step, "audio/lines.json 与 voice-manifest 哈希不符（配音稿已改），重跑 cn.py voice")
+    for lid in line_ids:
+        rec = (manifest.get("wavs") or {}).get(lid) or {}
+        if rec.get("sha256") != sha256_file(vo / f"{lid}.wav"):
+            raise StepError(step, f"配音 {lid}.wav 与 voice-manifest 哈希不符（换过 wav），重跑 cn.py voice ASR")
+    # 无字幕标记合法性
+    voice = film.get("voice") or {}
+    for lid in voice.get("noCaptionLines") or []:
+        if lid not in line_ids:
+            raise StepError(step, f"film.voice.noCaptionLines 含未知配音行 {lid}")
+    for r in voice.get("noCaption") or []:
+        if not isinstance(r, dict) or r.get("line") not in line_ids \
+                or not isinstance(r.get("startWord"), int) or not isinstance(r.get("endWord"), int) \
+                or not (0 <= r["startWord"] <= r["endWord"] < len(words[r["line"]])):
+            raise StepError(step, f"film.voice.noCaption 标记非法: {r}（须 {{line,startWord,endWord}} 且下标在该行词表内）")
+    return words, starts
+
+
+# ---------------------------------------------------------------- timeline 桥
+def timeline_bridge(film, words, starts):
+    """调用 lib/timeline.mjs 做 compileCaptions + validateFilm(编译后) + 词级审计。
+    lib 缺失/Node 失败硬报错——绝不回退内置弱校验（审计 S6）。"""
+    lib = SKILL / "lib/timeline.mjs"
+    if not lib.exists():
+        raise StepError("validate", f"lib/timeline.mjs 缺失（{lib}）：校验库不在位不许降级校验，"
+                        "先确认技能目录完整（CN_SKILL 是否指向技能根）")
+    voice = film.get("voice") or {}
+    payload = {
+        "film": film, "words": words, "starts": starts,
+        "opts": {
+            "dur": (film.get("meta") or {}).get("dur"),
+            "noCaptionLines": voice.get("noCaptionLines") or [],
+            "noCaptionRanges": voice.get("noCaption") or [],
+        },
+    }
+    script = (
+        f"import {{validateFilm, compileCaptions, captionTimingErrors}} from {json.dumps(lib.as_uri())};"
+        "let data='';process.stdin.on('data',c=>data+=c).on('end',()=>{"
+        "const {film,words,starts,opts}=JSON.parse(data);"
+        "let compiled=null,compileError=null;"
+        "try{compiled=compileCaptions(film,{lines:words,starts});}"
+        "catch(e){compileError=String(e.message||e);}"
+        "const target=compiled?{...film,captions:compiled}:film;"
+        "const v=validateFilm(target);"
+        "const timing=compiled?captionTimingErrors(compiled,{lines:words,starts},opts):[];"
+        "console.log(JSON.stringify({validate:v,compiledCaptions:compiled,"
+        "compileError,timingErrors:timing}));});"
+    )
+    r = subprocess.run(["node", "--input-type=module", "-e", script],
+                       input=json.dumps(payload, ensure_ascii=False),
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise StepError("validate", "lib/timeline.mjs 调用失败（不回退弱校验）: "
+                        + (r.stderr or r.stdout).strip()[:500])
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        raise StepError("validate", "lib/timeline.mjs 输出解析失败（不回退弱校验）: "
+                        + r.stdout.strip()[:300])
+
+
+def collect_asset_refs(shot):
+    """与 lib/timeline.mjs collectAssetRefs 同口径：顶层 + params 任意层级素材引用。"""
+    refs = []
+    def walk(node, path):
+        if not isinstance(node, dict):
+            return
+        for k, v in node.items():
+            p = f"{path}.{k}" if path else k
+            if k in ASSET_KEYS and isinstance(v, str) and v.strip():
+                refs.append((k, v, p))
+            elif isinstance(v, dict):
+                walk(v, p)
+            elif isinstance(v, list):
+                for i, item in enumerate(v):
+                    walk(item, f"{p}[{i}]")
+    walk(shot, "")
+    return refs
+
+
+def check_assets_exist(proj, film):
+    """params 内素材存在性全查（顶层 asset + bgAsset/frames/panels/pattern 帧序列）。
+    返回 errors 列表。远程 URL 素材不许（须下载到本地登记授权后引用）。"""
+    errors = []
+    fps = (film.get("meta") or {}).get("fps", 30)
+    for shot in film.get("shots", []) or []:
+        sid = shot.get("id", "?")
+        params = shot.get("params") or {}
+        pattern = params.get("pattern")
+        for key, value, path in collect_asset_refs(shot):
+            if re.match(r"https?://", value) or value.startswith("data:"):
+                errors.append(f"镜头 {sid} {path} 是远程素材 {value}：须下载到工程本地并登记授权后引用")
+                continue
+            p = proj / value
+            if p.is_file() and p.stat().st_size > 0:
+                continue
+            # 目录本身不是素材：帧序列前缀按帧文件核（asset=assets/moon 须有 moon_001.jpg…）
+            # 帧序列：pattern 模板或默认 {asset}_{i:03d}.jpg
+            def frame_path(i):
+                if pattern:
+                    rel = pattern.replace("{asset}", value)
+                    rel = re.sub(r"\{i:0(\d+)d\}", lambda m: str(i).zfill(int(m.group(1))), rel)
+                    rel = rel.replace("{i}", str(i))
+                    return proj / rel
+                return proj / f"{value}_{i:03d}.jpg"
+            if frame_path(1).exists():
+                # 顶层 footage/custom 帧序列须覆盖整镜帧数（30fps prep 约定）
+                if key in ("asset", "frames", "bgFrames") and path.count(".") == 0 or \
+                        (key in ("frames", "bgFrames") and path == f"params.{key}"):
+                    a, b = shot.get("a"), shot.get("b")
+                    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+                        expected = int(round((b - a) * fps))
+                        missing = [i for i in range(1, expected + 1) if not frame_path(i).exists()]
+                        if missing:
+                            errors.append(f"镜头 {sid} {path} 帧序列缺帧：应有 {expected} 帧"
+                                          f"（{b - a:.1f}s×{fps}fps），缺第 {missing[:5]} 帧等共 {len(missing)} 帧")
+                continue
+            errors.append(f"镜头 {sid} {path} 素材不存在: {value}（文件/目录/帧序列 {frame_path(1).name} 均无）")
+    return errors
+
+
+def cmd_validate(proj, film=None):
+    """fail-closed 全校验。成功写 film.compiled.json 并返回结果 dict
+    （含 compiled_film/compiled_captions 供 render/storyboard/sample/srt/cover 共用）；
+    失败删陈旧 film.compiled.json 并抛 StepError。"""
+    film = film if film is not None else load_film(proj)
+    compiled_p = proj / COMPILED_NAME
+    try:
+        lines = load_lines(proj, step="validate")
+        words, starts = check_voice_products(proj, film, lines, step="validate")
+        bridge = timeline_bridge(film, words, starts)
+        result = bridge["validate"]
+        errors = list(result.get("errors", []))
+        if bridge.get("compileError"):
+            errors.insert(0, bridge["compileError"])
+        errors.extend(bridge.get("timingErrors", []))
+        errors.extend(check_assets_exist(proj, film))
+        warnings = list(result.get("warnings", []))
+        compiled_caps = bridge.get("compiledCaptions")
+        for cap in compiled_caps or []:
+            if cap.get("dwellException"):
+                warnings.append(f"字幕 {cap.get('id')} 停留例外：短分句或连续口播封顶，t1 至下一条 t0 前"
+                                f"（{cap.get('t0')}–{cap.get('t1')}s），分句对齐优先")
+        for w in warnings:
+            log("validate", f"warning: {w}")
+        for e in errors:
+            log("validate", f"error: {e}")
+        ok = not errors and compiled_caps is not None
+        log("validate", f"{'通过' if ok else '未通过'}（lib/timeline.mjs 编译+审计，"
+                        f"{len(errors)} errors / {len(warnings)} warnings）")
+        if not ok:
+            raise StepError("validate", "film.json 校验未通过，见上方 error（fail-closed，不出片）")
+        compiled_film = copy.deepcopy(film)
+        compiled_film["captions"] = compiled_caps
+        words_path = discover_words(proj, "validate")
+        compiled_film["_compiled"] = {
+            "by": "tools/cn.py validate（lib/timeline.mjs compileCaptions）",
+            "wordsSha256": sha256_file(words_path) if words_path else None,
+            "captionCount": len(compiled_caps),
+        }
+        atomic_write_json(compiled_p, compiled_film)
+        return {"ok": True, "errors": [], "warnings": warnings,
+                "stats": result.get("stats", {}),
+                "compiled_film": compiled_film, "compiled_captions": compiled_caps}
+    except StepError:
+        compiled_p.unlink(missing_ok=True)
+        raise
+
+
+def write_back_compiled(proj, result):
+    """旧版 main.js（只 fetch film.json）时把编译 t0/t1 回写 film.json captions
+    （只动 t0/t1/dwellException）；新版 main.js 默认读 film.compiled.json，
+    不回写，源 film.json 只留 clause 锚点。"""
+    film = load_film(proj)
+    main_js = proj / "main.js"
+    if main_js.exists() and "film.compiled.json" in main_js.read_text(encoding="utf-8", errors="ignore"):
+        return film
+    by_id = {c.get("id"): c for c in result["compiled_captions"]}
+    changed = False
+    for cap in film.get("captions", []):
+        comp = by_id.get(cap.get("id"))
+        if not comp:
+            continue
+        for field in ("t0", "t1"):
+            if cap.get(field) != comp.get(field):
+                cap[field] = comp[field]; changed = True
+        if comp.get("dwellException"):
+            if not cap.get("dwellException"):
+                cap["dwellException"] = True; changed = True
+        elif "dwellException" in cap:
+            del cap["dwellException"]; changed = True
+    if changed:
+        atomic_write_json(proj / "film.json", film)
+        log("validate", "编译字幕时码已回写 film.json captions t0/t1（clause 仍是源，手写偏差 >0.15s 会先报错）")
+    return film
+
+
+# ---------------------------------------------------------------- new
+def cmd_new(dest):
+    dest = Path(dest).expanduser()
+    if dest.exists() and any(dest.iterdir()):
+        raise StepError("new", f"{dest} 已存在且非空，不覆盖")
+    tpl = SKILL / "template"
+    if not tpl.exists():
+        raise StepError("new", f"模板不存在: {tpl}")
+    shutil.copytree(tpl, dest, dirs_exist_ok=True)
+    bs = dest / "build.sh"
+    if bs.exists():
+        bs.write_text(bs.read_text(encoding="utf-8").replace("__CN_SKILL__", str(SKILL)), encoding="utf-8")
+        bs.chmod(0o755)
+    log("new", f"已创建工程 {dest}（技能目录已写入 build.sh；下一步: 填 film.json/lines.json → cn.py all {dest}）")
+    return dest
+
+
+# ---------------------------------------------------------------- fonts
+def collect_charset(proj):
+    """字体子集字符集：film.json + lines.json 全文；main.js/custom.js 与
+    lib/caption-news.js 只扫字符串字面量（硬编码文案入子集，注释/代码不入）。"""
+    chars = set(FONT_EXTRA)
+    for name in ("film.json", "audio/lines.json"):
+        p = proj / name
+        if p.exists():
+            chars.update(ch for ch in p.read_text(encoding="utf-8", errors="ignore") if ord(ch) >= 0x20)
+    lit_re = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`")
+    for p in (proj / "main.js", proj / "custom.js", SKILL / "lib/caption-news.js"):
+        if p.exists():
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            for m in lit_re.finditer(text):
+                chars.update(ch for ch in m.group(0)[1:-1] if ord(ch) >= 0x20)
+    return "".join(sorted(chars))
+
+
+def font_cmap_chars(path):
+    """用 fontTools 解析字体 cmap 返回码点集合；无 fontTools 返回 None（走清单+文件头校验）。"""
+    try:
+        from fontTools.ttLib import TTFont
+    except Exception:
+        return None
+    font = TTFont(str(path), lazy=True)
+    try:
+        cmap = font.getBestCmap()
+        return set(cmap.keys()) if cmap else set()
+    finally:
+        font.close()
+
+
+def check_font_files(proj, charset, step="fonts"):
+    """字体产物核查：文件存在、manifest 哈希相符、charset 被覆盖、cmap 缺字为 0。
+    返回问题列表（空=通过）。无 fontTools 时退化为文件头（wOF2/TTF/OTF 魔数）+
+    manifest charset/sha 校验，并在日志明示（不假装做了 cmap）。"""
+    problems = []
+    fdir = proj / "fonts"
+    manifest_p = fdir / "fonts-manifest.json"
+    manifest = {}
+    if manifest_p.exists():
+        try:
+            manifest = json.loads(manifest_p.read_text(encoding="utf-8"))
+        except Exception:
+            problems.append("fonts/fonts-manifest.json 损坏")
+    else:
+        problems.append("缺 fonts/fonts-manifest.json（先跑 cn.py fonts）")
+    if not set(charset) <= set(manifest.get("charset", "")):
+        missing = sorted(set(charset) - set(manifest.get("charset", "")))
+        problems.append(f"字体子集 charset 未覆盖全部文本，缺 {len(missing)} 字（如 {''.join(missing[:10])}），重跑 cn.py fonts")
+    cmap_checked = False
+    for _, _, fname in FONT_FACES:
+        p = fdir / fname
+        if not p.exists() or p.stat().st_size == 0:
+            problems.append(f"字体文件缺失/为空: fonts/{fname}")
+            continue
+        rec = (manifest.get("files") or {}).get(fname) or {}
+        if rec.get("sha256") and rec["sha256"] != sha256_file(p):
+            problems.append(f"字体文件 fonts/{fname} 与 manifest 哈希不符（损坏/被换），重跑 cn.py fonts")
+            continue
+        try:
+            cmap = font_cmap_chars(p)
+        except Exception as ex:
+            problems.append(f"字体文件 fonts/{fname} cmap 解析失败（损坏的 woff2/ttf）: {ex}")
+            continue
+        if cmap is None:
+            head = p.read_bytes()[:4]
+            if head not in (b"wOF2", b"wOFF", b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
+                problems.append(f"字体文件 fonts/{fname} 文件头非法: {head!r}（不是 woff2/ttf/otf）")
+        else:
+            cmap_checked = True
+            # 按字体职责校验：Noto Sans SC 面覆盖全部文本；Inter Tight 面只覆盖
+            # 拉丁/数字/西文符号（CJK 与全角标点由 SC 面承担，浏览器按字回退）。
+            required = charset if fname.startswith("sc") else \
+                "".join(ch for ch in charset if ord(ch) < 0x3000)
+            missing = [ch for ch in required if ord(ch) not in cmap]
+            if missing:
+                problems.append(f"字体 fonts/{fname} cmap 缺字 {len(missing)} 个（如 {''.join(missing[:10])}），重跑 cn.py fonts")
+    if not cmap_checked and not problems:
+        log(step, "警告: 当前 python 无 fontTools，字体只做了 manifest charset+sha256+文件头校验，未做 cmap 缺字校验")
+    return problems
+
+
+def require_fonts(proj, step):
+    """render/storyboard/sample/cover 前置：字体产物存在、新鲜（charset 覆盖当前文本）、cmap 缺字 0。"""
+    charset = collect_charset(proj)
+    problems = check_font_files(proj, charset, step=step)
+    if problems:
+        raise StepError(step, "字体产物不合格，不许回退系统字体渲染：\n" + "\n".join(problems)
+                        + f"\n先跑 cn.py fonts {proj}")
+    log(step, f"字体子集核查通过（{len(charset)} 字，缺字 0）")
+
+
+def cmd_fonts(proj, force=False):
+    charset = collect_charset(proj)
+    fdir = proj / "fonts"; fdir.mkdir(exist_ok=True)
+    (fdir / "charset.txt").write_text(charset, encoding="utf-8")
+    manifest_p = fdir / "fonts-manifest.json"
+    if not force and not check_font_files(proj, charset, step="fonts"):
+        log("fonts", f"已有子集覆盖全部 {len(charset)} 字，cmap 缺字 0（清单 fonts/fonts-manifest.json）")
+        return {"chars": len(charset), "missing": 0, "fetched": False}
+    # 子集从技能共享全量源字体本地生成（assets/fonts，scripts/resources.sh
+    # 一次下载），不再每支联网下载。
+    src_dir = SKILL / "assets" / "fonts"
+    missing_src = [s for s, _, _ in FONT_FACES if not (src_dir / s).is_file()]
+    if missing_src:
+        raise StepError("fonts", f"全量源字体缺失: {sorted(set(missing_src))}（{src_dir}）。"
+                        "先跑 sh scripts/resources.sh 一次性下载公共资源。"
+                        "未假装成功：不许回退系统字体渲染。")
+    try:
+        from fontTools import subset as ft_subset
+        from fontTools.ttLib import TTFont
+        from fontTools.varLib.instancer import instantiateVariableFont
+    except ImportError as ex:
+        raise StepError("fonts", f"fontTools 不可用，无法本地生成子集: {ex}。"
+                        "先跑 sh scripts/resources.sh 安装依赖。")
+    fetched = {}
+    unicodes = sorted({ord(c) for c in charset})
+    for src_name, weight, fname in FONT_FACES:
+        font = TTFont(str(src_dir / src_name))
+        if "fvar" in font:
+            instantiateVariableFont(font, {"wght": weight}, inplace=True)
+        opts = ft_subset.Options(flavor="woff2", layout_features="*",
+                                 name_IDs="*", notdef_outline=True)
+        ss = ft_subset.Subsetter(options=opts)
+        ss.populate(unicodes=unicodes)
+        ss.subset(font)
+        font.flavor = "woff2"
+        font.save(str(fdir / fname))
+        font.close()
+        data = (fdir / fname).read_bytes()
+        fetched[fname] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        log("fonts", f"{fname} {len(data)} bytes（本地子集自 {src_name} wght={weight}）")
+    for name in ("notosanssc", "intertight"):
+        lic = src_dir / f"OFL-{name}.txt"
+        if lic.is_file():
+            (fdir / f"OFL-{name}.txt").write_bytes(lic.read_bytes())
+    atomic_write_json(manifest_p,
+                      {"charset": charset, "chars": len(charset), "missing": 0, "files": fetched,
+                       "source": "本地子集自 assets/fonts 全量源字体（OFL，见 OFL-*.txt）"})
+    problems = check_font_files(proj, charset, step="fonts")
+    if problems:
+        raise StepError("fonts", "子集生成后字体核查未通过：\n" + "\n".join(problems))
+    log("fonts", f"子集完成: {len(charset)} 字，cmap 缺字 0")
+    return {"chars": len(charset), "missing": 0, "fetched": True}
+
+
+# ---------------------------------------------------------------- voice
+def normalize_words_file(words_p):
+    """ASR 首词 start 可能为 -0.6（Whisper 把首词贴到 0.6s 静默垫起点，减垫后为负）。
+
+    真实开口在 wav 起点附近，负时码会让首条字幕提前约 0.6s 且过不了校验；
+    写 manifest 前钳制到 >=0（只动负值，不平移其余词）。"""
+    words = json.loads(Path(words_p).read_text(encoding="utf-8"))
+    changed = False
+    for ws in words.values():
+        for w in ws:
+            if isinstance(w, list) and len(w) >= 3:
+                s, e = max(0.0, float(w[1])), max(0.0, float(w[2]))
+                if e <= s:
+                    e = s + 0.01
+                if (s, e) != (w[1], w[2]):
+                    w[1], w[2] = round(s, 3), round(e, 3)
+                    changed = True
+    if changed:
+        atomic_write_json(Path(words_p), words)
+    return changed
+
+
+def cmd_voice(proj, force=False, asr=True):
+    """生成配音并 ASR 转写核对：产出 audio/vo/<id>.wav + dur.json + words.json，
+    并写 voice-manifest.json 绑定 wav/words/lines 哈希（validate 据此核新鲜度）。
+    --no-asr 已禁用：无词级时码不许进入校验/渲染。"""
+    if not asr:
+        raise StepError("voice", "--no-asr 已禁用：无 ASR 词级时码字幕无法编译/审计（fail-closed），去掉该参数重跑")
+    film_p = proj / "film.json"
+    if film_p.exists() and (load_film(proj).get("meta") or {}).get("voicePlaceholder"):
+        raise StepError("voice", "meta.voicePlaceholder=true：占位标记与真配音互斥，先删标记再跑 voice")
+    lines = load_lines(proj, step="voice")
+    lines_p = proj / "audio/lines.json"
+    vo = proj / "audio/vo"; vo.mkdir(parents=True, exist_ok=True)
+    missing = [l["id"] for l in lines if not (vo / f"{l['id']}.wav").exists()]
+    generated = False
+    if missing or force:
+        tts = SKILL / "core/tts/tts.py"
+        model = SKILL / "core/tts/kokoro-v1.0.onnx"
+        if not tts.exists() or not model.exists():
+            raise StepError("voice", f"配音工具/模型缺失（tts.py={'有' if tts.exists() else '无'}, "
+                            f"kokoro 模型={'有' if model.exists() else '无'}，位于 {SKILL}/core/tts/）。"
+                            f"先跑技能安装: sh {SKILL}/scripts/setup.sh deps voice（下载模型约 350MB），再重跑。")
+        run([py_bin(), tts, lines_p, vo], "voice")
+        generated = True
+        still = [l["id"] for l in lines if not (vo / f"{l['id']}.wav").exists()]
+        if still:
+            raise StepError("voice", f"配音未生成: {still}")
+        log("voice", f"配音完成 {len(lines)} 行 → audio/vo/")
+    else:
+        log("voice", f"audio/vo 已有全部 {len(lines)} 行配音，复用原文件（--force 用同一音色重生成）")
+    asr_py = SKILL / "core/tts/asr_check.py"
+    if not asr_py.exists():
+        raise StepError("voice", f"转写核对工具缺失: {asr_py}")
+    r = subprocess.run([py_bin(), str(asr_py), str(lines_p), str(vo)],
+                       capture_output=True, text=True)
+    for ln in (r.stdout or "").strip().splitlines():
+        log("voice", ln)
+    if r.returncode == 2:
+        raise StepError("voice", "转写核对跑不起来（Whisper 模型缺失/下载失败）: "
+                        + (r.stderr or "").strip()[-400:])
+    if r.returncode != 0:
+        raise StepError("voice", "转写核对未通过：有误读行（见上方 DIFF），改 lines.json 拼写或 asr 字段后 --force 重生成")
+    words_p = vo / "words.json"
+    if not words_p.exists():
+        raise StepError("voice", "转写核对未产出 audio/vo/words.json（词级时码）")
+    normalize_words_file(words_p)
+    manifest = {
+        "version": 1,
+        "generatedAt": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "linesSha256": sha256_file(lines_p),
+        "wordsSha256": sha256_file(words_p),
+        "wavs": {l["id"]: {"sha256": sha256_file(vo / f"{l['id']}.wav"),
+                           "bytes": (vo / f"{l['id']}.wav").stat().st_size,
+                           "dur": wav_duration(vo / f"{l['id']}.wav")} for l in lines},
+    }
+    atomic_write_json(vo / "voice-manifest.json", manifest)
+    log("voice", "转写核对通过，词级时码 → audio/vo/words.json，哈希绑定 → audio/vo/voice-manifest.json")
+    return {"lines": len(lines), "generated": generated}
+
+
+# ---------------------------------------------------------------- render helpers
+def require_core(step, *names):
+    for n in names:
+        if not (SKILL / "core/render" / n).exists():
+            raise StepError(step, f"core/render/{n} 缺失（技能目录 {SKILL}）。先跑 sh {SKILL}/scripts/setup.sh deps，"
+                            "或确认 core/ 已复制完整。未回退到 ~/lemo-opuscar。")
+
+
+def require_page(proj, step):
+    for name in ("index.html", "main.js"):
+        if not (proj / name).exists():
+            raise StepError(step, f"工程缺 {name}（页面入口必填，模板工程应含）")
+
+
+def _hash_path_into(h, p: Path):
+    if p.is_dir():
+        for f in sorted(p.rglob("*")):
+            if f.is_file():
+                h.update(str(f.relative_to(p)).encode())
+                h.update(f"{f.stat().st_size}:{f.stat().st_mtime_ns}".encode())
+    elif p.is_file():
+        h.update(str(p.stat().st_size).encode())
+        if p.stat().st_size <= 64 * 1024 * 1024:
+            h.update(hashlib.sha256(p.read_bytes()).digest())
+        else:
+            h.update(str(p.stat().st_mtime_ns).encode())
+
+
+def fingerprint(proj, film, a, b):
+    """分段缓存指纹：镜头/编译字幕/meta + params 素材（含帧序列文件清单）+
+    fonts + main/custom/index + lib/caption-news.js + lib/timeline.mjs。
+    换帧/换字体/换校验库都不会命中旧画面。帧序列用文件名+大小+mtime 入指纹
+    （全量内容哈希对长帧序列太贵；单文件素材 ≤64MB 用内容哈希）。"""
+    h = hashlib.sha256()
+    seg_shots = [s for s in film.get("shots", []) if s["b"] > a and s["a"] < b]
+    seg = {"meta": film.get("meta"), "shots": seg_shots,
+           "captions": [c for c in film.get("captions", []) if c.get("t1", 0) > a and c.get("t0", 0) < b],
+           "range": [a, b]}
+    h.update(json.dumps(seg, ensure_ascii=False, sort_keys=True).encode())
+    for s in seg_shots:
+        for _key, value, _path in collect_asset_refs(s):
+            h.update(value.encode())
+            p = proj / value
+            if p.exists():
+                _hash_path_into(h, p)
+            else:  # 帧序列前缀：帧文件清单入指纹
+                frames = sorted(proj.glob(value + "_*.jpg")) + sorted(proj.glob(value + "_*.png"))
+                for f in frames:
+                    h.update(f.name.encode())
+                    h.update(f"{f.stat().st_size}:{f.stat().st_mtime_ns}".encode())
+    for rel in ("main.js", "custom.js", "index.html"):
+        p = proj / rel
+        if p.exists():
+            h.update(hashlib.sha256(p.read_bytes()).digest())
+    fdir = proj / "fonts"
+    if fdir.exists():
+        for f in sorted(fdir.iterdir()):
+            if f.is_file():
+                h.update(f.name.encode())
+                h.update(hashlib.sha256(f.read_bytes()).digest())
+    for lib_rel in ("lib/caption-news.js", "lib/timeline.mjs"):
+        p = SKILL / lib_rel
+        if p.exists():
+            h.update(hashlib.sha256(p.read_bytes()).digest())
+    return h.hexdigest()[:16]
+
+
+def render_range(proj, film, a, b, out_mp4, step):
+    """渲染 [a,b) 秒画面（无声）到 out_mp4。页面契约：?t0=&t1= 分段 +
+    ?film=film.compiled.json 编译后 film（main.js 应支持 film 参数；
+    未支持时靠 write_back_compiled 回写的 film.json 保证时码一致）。"""
+    require_core(step, "video.mjs")
+    fps = (film.get("meta") or {}).get("fps", 30)
+    run(["node", SKILL / "core/render/video.mjs", proj, "--fps", fps,
+         "--workers", os.environ.get("WORKERS", "3"),
+         "--q", f"t0={a}&t1={b}&film={COMPILED_NAME}", "--out", out_mp4], step, cwd=SKILL)
+
+
+def write_srt(proj, compiled_film, dest):
+    """由编译字幕产 srt；条数必须与 captions 一致，每条须有 t0/t1/en，否则报错不出空 srt。"""
+    caps = compiled_film.get("captions", [])
+    if not caps:
+        raise StepError("srt", "captions 为空，不产空 srt")
+    for c in caps:
+        if not isinstance(c.get("t0"), (int, float)) or not isinstance(c.get("t1"), (int, float)):
+            raise StepError("srt", f"字幕 {c.get('id')} 无编译 t0/t1（clause-only 不许产 srt，先 validate 编译）")
+        if not str(c.get("en", "")).strip():
+            raise StepError("srt", f"字幕 {c.get('id')} 缺 en，不产缺行 srt")
+    def ts(x):
+        ms = int(round(x * 1000)); return f"{ms//3600000:02d}:{ms//60000%60:02d}:{ms//1000%60:02d},{ms%1000:03d}"
+    lines = []
+    ordered = sorted(caps, key=lambda c: c["t0"])
+    for i, c in enumerate(ordered, 1):
+        zh = re.sub(r"[|{}]", "", c.get("zh", ""))
+        lines += [str(i), f"{ts(c['t0'])} --> {ts(c['t1'])}", zh, c.get("en", ""), ""]
+    if len(ordered) != len(caps):
+        raise StepError("srt", f"srt 条数 {len(ordered)} 与 captions {len(caps)} 不一致")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(dest, "\n".join(lines))
+    return dest
+
+
+def cmd_srt(proj, out=None):
+    result = cmd_validate(proj)
+    dest = Path(out).expanduser() if out else proj / "out/subtitles.srt"
+    if not dest.is_absolute():
+        dest = proj / dest
+    write_srt(proj, result["compiled_film"], dest)
+    log("srt", f"完成: {dest}（{len(result['compiled_captions'])} 条，与 captions 一致）")
+    return dest
+
+
+def ffprobe_dur(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    try: return float(r.stdout.strip())
+    except Exception: return 0.0
+
+
+def ffmpeg_stderr(args):
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *args],
+                       capture_output=True, text=True)
+    return r.stderr
+
+
+def audio_measure(path):
+    """ebur128 测响度/真峰值 + volumedetect 最大电平。测不出返回 None 字段。"""
+    loud_log = ffmpeg_stderr(["-i", str(path), "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"])
+    def grab(pat):
+        m = re.findall(pat, loud_log)
+        return float(m[-1]) if m else None
+    vol_log = ffmpeg_stderr(["-i", str(path), "-vn", "-af", "volumedetect", "-f", "null", "-"])
+    mv = re.findall(r"max_volume:\s+(-?[\d.]+) dB", vol_log)
+    return {"integrated_lufs": grab(r"I:\s+(-?[\d.]+) LUFS"),
+            "lra_lu": grab(r"LRA:\s+([\d.]+) LU"),
+            "true_peak_dbtp": grab(r"Peak:\s+(-?[\d.]+) dBFS"),
+            "max_volume_db": float(mv[-1]) if mv else None}
+
+
+def mix_and_mux(proj, film, video_mp4, final_mp4, step, enforce_loudness=True):
+    """混音 + mux。静默/近静默混音不出片；mux 缺失不回退单遍 loudnorm；
+    成片响度偏离 -14±1 LUFS 或真峰值 >-1 dBTP 时删成片并非零退出。"""
+    mix_py = proj / "audio/mix.py"
+    if not mix_py.exists():
+        raise StepError(step, f"找不到 {mix_py}（模板应含混音脚本）")
+    run([py_bin(), mix_py], step, cwd=proj)
+    mix_wav = proj / "out/mix.wav"
+    if not mix_wav.exists() or mix_wav.stat().st_size == 0:
+        raise StepError(step, "混音未产出 out/mix.wav")
+    meas = audio_measure(mix_wav)
+    if meas["max_volume_db"] is None or meas["max_volume_db"] < -50 or \
+            (meas["integrated_lufs"] is not None and meas["integrated_lufs"] < -50):
+        raise StepError(step, f"混音近乎静默（max_volume={meas['max_volume_db']} dB, "
+                        f"I={meas['integrated_lufs']} LUFS），不出片：查配音/配乐是否进了混音")
+    fps = (film.get("meta") or {}).get("fps", 30)
+    mux = SKILL / "core/render/mux.sh"
+    if not mux.exists():
+        raise StepError(step, "core/render/mux.sh 缺失：不回退单遍 loudnorm 弱路径，先确认 core/ 复制完整")
+    run(["sh", mux, video_mp4, mix_wav, final_mp4, fps, 1], step, cwd=SKILL)
+    if not final_mp4.exists() or final_mp4.stat().st_size == 0:
+        raise StepError(step, f"mux 未产出 {final_mp4}")
+    final_meas = audio_measure(final_mp4)
+    log(step, f"成片响度 {final_meas['integrated_lufs']} LUFS / 真峰值 {final_meas['true_peak_dbtp']} dBTP"
+              "（目标 -14±1 LUFS、≤-1 dBTP）")
+    if enforce_loudness:
+        bad = []
+        if final_meas["integrated_lufs"] is None or not (-15 <= final_meas["integrated_lufs"] <= -13):
+            bad.append(f"响度 {final_meas['integrated_lufs']} LUFS 偏离 -14±1")
+        if final_meas["true_peak_dbtp"] is None or final_meas["true_peak_dbtp"] > -1:
+            bad.append(f"真峰值 {final_meas['true_peak_dbtp']} dBTP > -1")
+        if bad:
+            final_mp4.unlink(missing_ok=True)
+            raise StepError(step, "mux 响度超标，已删成片不出片：" + "；".join(bad))
+    return final_mp4
+
+
+def cmd_render(proj, sample_dur=None):
+    step = "sample" if sample_dur else "render"
+    result = cmd_validate(proj)          # 编译+审计+配音产物，fail-closed
+    require_fonts(proj, step)
+    require_page(proj, step)
+    film = write_back_compiled(proj, result)
+    compiled = result["compiled_film"]
+    dur = float((film.get("meta") or {}).get("dur") or 0)
+    end = min(dur, sample_dur) if sample_dur else dur
+    out = proj / "out"; out.mkdir(exist_ok=True)
+    cache = out / ".cache"; cache.mkdir(exist_ok=True)
+    if sample_dur:
+        ranges = [(0.0, end)]
+    else:
+        ranges = [(float(s["a"]), float(s["b"])) for s in film.get("shots", [])]
+        if not ranges:
+            raise StepError(step, "shots 为空")
+    segs = []
+    for a, b in ranges:
+        fp = fingerprint(proj, compiled, a, b)
+        seg = cache / f"seg-{a:.2f}-{b:.2f}-{fp}.mp4"
+        if seg.exists() and seg.stat().st_size > 0:
+            log(step, f"缓存命中 {a:.2f}-{b:.2f}s ({fp})")
+        else:
+            tmp = cache / f".tmp-{fp}.mp4"
+            render_range(proj, compiled, a, b, tmp, step)
+            tmp.rename(seg)
+            log(step, f"已渲染 {a:.2f}-{b:.2f}s ({fp})")
+        segs.append(seg)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    base = "sample" if sample_dur else "film"
+    video_mp4 = out / f".{base}-video-{stamp}.mp4"
+    if len(segs) == 1:
+        shutil.copyfile(segs[0], video_mp4)
+    else:
+        lst = cache / f"concat-{stamp}.txt"
+        lst.write_text("\n".join(f"file '{s}'" for s in segs), encoding="utf-8")
+        run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
+             "-i", lst, "-c", "copy", video_mp4], step)
+    final = versioned(out / f"{base}.mp4")
+    try:
+        mix_and_mux(proj, compiled, video_mp4, final, step,
+                    enforce_loudness=sample_dur is None)
+    finally:
+        video_mp4.unlink(missing_ok=True)
+    srt = write_srt(proj, compiled, final.with_suffix(".srt"))
+    cover = None
+    if not sample_dur:
+        cover = cover_from_final(proj, compiled, final)
+    log(step, f"完成: {final}（字幕 {srt}" + (f"，封面 {cover}" if cover else "") + "）")
+    return final
+
+
+# ---------------------------------------------------------------- storyboard / cover
+def find_font():
+    for p in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+              "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+              "/System/Library/Fonts/PingFang.ttc",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+        if Path(p).exists():
+            return p
+    return None
+
+
+def tile_images(images, dest, cols, step, labels=None, cell_w=480):
+    """ffmpeg 拼图；labels 与 images 等长时在每格左上角标注。"""
+    if not images:
+        raise StepError(step, "没有可拼的帧")
+    rows = (len(images) + cols - 1) // cols
+    cell_h = cell_w * 9 // 16
+    try:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0", str(images[0])],
+            capture_output=True, text=True, timeout=30)
+        iw, ih = (int(x) for x in probe.stdout.strip().split(",")[:2])
+        if iw > 0 and ih > 0:
+            cell_h = max(2, round(cell_w * ih / iw / 2) * 2)
+    except Exception:
+        pass
+    inputs, filters = [], []
+    font = find_font()
+    for i, img in enumerate(images):
+        inputs += ["-i", str(img)]
+        f = f"[{i}:v]scale={cell_w}:{cell_h}"
+        if labels and font:
+            txt = labels[i].replace("\\", "").replace(":", "\\:").replace("'", "")
+            f += (f",drawtext=fontfile='{font}':text='{txt}':x=w-text_w-8:y=8:fontsize=22:"
+                  f"fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=6")
+        filters.append(f + f"[v{i}]")
+    total = rows * cols
+    for i in range(len(images), total):
+        inputs += ["-f", "lavfi", "-i", f"color=c=black:s={cell_w}x{cell_h}"]
+        filters.append(f"[{i}:v]scale={cell_w}:{cell_h}[v{i}]")
+    layout = "|".join(f"{(i % cols) * cell_w}_{(i // cols) * cell_h}" for i in range(total))
+    filters.append("".join(f"[v{i}]" for i in range(total)) +
+                   f"xstack=inputs={total}:layout={layout}:fill=black[out]")
+    run(["ffmpeg", "-y", "-loglevel", "error", *inputs,
+         "-filter_complex", ";".join(filters), "-map", "[out]", "-frames:v", "1", dest], step)
+    return dest
+
+
+def cmd_storyboard(proj):
+    result = cmd_validate(proj)          # 先 validate（编译+审计），不过不分镜
+    require_fonts(proj, "storyboard")
+    require_page(proj, "storyboard")
+    film = write_back_compiled(proj, result)
+    require_core("storyboard", "still.mjs")
+    shots = film.get("shots", [])
+    if not shots:
+        raise StepError("storyboard", "shots 为空")
+    out = proj / "out/storyboard"; out.mkdir(parents=True, exist_ok=True)
+    mids = [f"{(s['a'] + s['b']) / 2:.2f}" for s in shots]
+    run(["node", SKILL / "core/render/still.mjs", proj, *mids,
+         "--q", f"film={COMPILED_NAME}",
+         "--prefix", "shot_", "--out", out], "storyboard", cwd=SKILL)
+    imgs, labels = [], []
+    for s, m in zip(shots, mids):
+        p = out / f"shot_{m}.jpg"
+        if not p.exists():
+            raise StepError("storyboard", f"中点帧未生成: {p}")
+        imgs.append(p)
+        name = (s.get("params") or {}).get("titleZh") or s.get("type", "")
+        labels.append(f"{s['id']} {name} {s['a']:.1f}-{s['b']:.1f}s")
+    dest = versioned(proj / "out/storyboard.jpg")
+    tile_images(imgs, dest, cols=3 if len(imgs) > 4 else 2, step="storyboard", labels=labels)
+    log("storyboard", f"总览图: {dest}（{len(imgs)} 镜）")
+    return dest
+
+
+def make_cover(frame_jpg, film, dest, step="cover"):
+    """封面 = 画面帧 + 大标题叠加（黄块底 + 墨字 + 英文行）。
+    lib/caption-news.js 有 drawCover(t) 接口，但 template/main.js 未暴露到页面，
+    cn.py 无法经 still.mjs 调用，故在此用抽帧+标题叠加实现同等交付物；
+    main.js 若支持 ?cover=1（render 调 drawCover），可改走页面封面帧。"""
+    meta = film.get("meta") or {}
+    cover_opts = meta.get("cover") or {}
+    title_zh = cover_opts.get("titleZh") or meta.get("titleZh") or ""
+    title_en = cover_opts.get("titleEn") or meta.get("titleEn") or ""
+    lines = [ln for ln in str(title_zh).split("|") if ln]
+    if not lines:
+        raise StepError(step, "meta.titleZh 缺失，封面无标题")
+    font = find_font()
+    if not font:
+        raise StepError(step, "找不到可用字体做封面标题（需 CJK 字体，如 Noto Sans CJK）")
+    size = int(cover_opts.get("size") or (132 if any(len(ln) > 6 for ln in lines) else 168))
+    y = int(cover_opts.get("y") or 430)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmpdir = dest.parent / ".cover-tmp"; tmpdir.mkdir(exist_ok=True)
+    filters = []
+    for i, line in enumerate(lines):
+        tf = tmpdir / f"title-{i}.txt"
+        tf.write_text(line, encoding="utf-8")
+        filters.append(
+            f"drawtext=fontfile='{font}':textfile='{tf}':x=130:y={y + i * int(size * 1.22)}:"
+            f"fontsize={size}:fontcolor=0x0E0E0C:box=1:boxcolor=0xFFC21A:boxborderw=18")
+    if title_en:
+        tf = tmpdir / "title-en.txt"
+        tf.write_text(str(title_en), encoding="utf-8")
+        filters.append(
+            f"drawtext=fontfile='{font}':textfile='{tf}':x=124:"
+            f"y={y + len(lines) * int(size * 1.22) + 26}:fontsize=54:fontcolor=0xF7F5EF:"
+            "box=1:boxcolor=black@0.45:boxborderw=10")
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", frame_jpg,
+         "-vf", ",".join(filters), "-frames:v", "1", "-q:v", "2", dest], step)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    if not dest.exists() or dest.stat().st_size == 0:
+        raise StepError(step, f"封面未产出: {dest}")
+    return dest
+
+
+def cover_at(film, at=None):
+    meta = film.get("meta") or {}
+    if at is not None:
+        return float(at)
+    cover_opts = meta.get("cover") or {}
+    if isinstance(cover_opts.get("at"), (int, float)):
+        return float(cover_opts["at"])
+    return min(1.0, float(meta.get("dur") or 10) * 0.1)
+
+
+def cover_from_final(proj, film, final_mp4):
+    at = cover_at(film)
+    frame = proj / "out/.cover-frame.jpg"
+    run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", final_mp4,
+         "-frames:v", "1", "-q:v", "2", frame], "cover")
+    dest = versioned(proj / "out/poster.jpg")
+    try:
+        return make_cover(frame, film, dest, step="cover")
+    finally:
+        frame.unlink(missing_ok=True)
+
+
+def cmd_cover(proj, at=None, out=None):
+    result = cmd_validate(proj)
+    require_fonts(proj, "cover")
+    require_page(proj, "cover")
+    film = write_back_compiled(proj, result)
+    require_core("cover", "still.mjs")
+    t = cover_at(result["compiled_film"], at)
+    outdir = proj / "out"; outdir.mkdir(exist_ok=True)
+    run(["node", SKILL / "core/render/still.mjs", proj, f"{t:.2f}",
+         "--q", f"film={COMPILED_NAME}",
+         "--prefix", "cover_", "--out", outdir], "cover", cwd=SKILL)
+    frame = outdir / f"cover_{t:.2f}.jpg"
+    if not frame.exists():
+        raise StepError("cover", f"封面帧未生成: {frame}")
+    dest = Path(out).expanduser() if out else versioned(outdir / "poster.jpg")
+    if not dest.is_absolute():
+        dest = proj / dest
+    make_cover(frame, result["compiled_film"], dest, step="cover")
+    frame.unlink(missing_ok=True)
+    log("cover", f"封面: {dest}（取帧 {t:.2f}s + 标题叠加）")
+    return dest
+
+
+# ---------------------------------------------------------------- check
+def select_check_file(proj, film, file=None):
+    """选片：指定文件就用指定文件（不取 mtime 最新）；
+    未指定时按版本号选最高版 film-vN.mp4，且优先时长与 meta.dur 相符者。"""
+    if file:
+        target = Path(file).expanduser()
+        if not target.is_absolute():
+            target = proj / target
+        if not target.exists():
+            raise StepError("check", f"待检文件不存在: {target}")
+        return target
+    out = proj / "out"
+    cands = []
+    for p in out.glob("film*.mp4"):
+        m = re.fullmatch(r"film(?:-v(\d+))?\.mp4", p.name)
+        if m:
+            cands.append((int(m.group(1) or 1), p))
+    if not cands:
+        raise StepError("check", f"{out} 下没有 film.mp4/film-vN.mp4，先跑 cn.py render {proj}")
+    cands.sort(key=lambda x: x[0], reverse=True)
+    meta_dur = (film.get("meta") or {}).get("dur")
+    if isinstance(meta_dur, (int, float)):
+        for _ver, p in cands:
+            if abs(ffprobe_dur(p) - meta_dur) <= 0.5:
+                return p
+    return cands[0][1]
+
+
+def cmd_check(proj, file=None, expect_dur=None):
+    film = load_film(proj)
+    out = proj / "out"; out.mkdir(exist_ok=True)
+    target = select_check_file(proj, film, file)
+    dur = ffprobe_dur(target)
+    meta_dur = expect_dur if expect_dur is not None else (film.get("meta") or {}).get("dur")
+    cdir = out / "check"; cdir.mkdir(exist_ok=True)
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", target, "-vf", "fps=1",
+         str(cdir / "sec-%03d.jpg")], "check")
+    secs = sorted(cdir.glob("sec-*.jpg"))
+    sheet = tile_images(secs, cdir / "per-second.jpg", cols=6, step="check",
+                        labels=[f"{i}s" for i in range(len(secs))], cell_w=320) if secs else None
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", target,
+         "-vf", "fps=1,crop=iw:ih*280/1080:0:ih*800/1080", str(cdir / "cap-%03d.jpg")], "check")
+    caps = sorted(cdir.glob("cap-*.jpg"))
+    cap_sheet = tile_images(caps, cdir / "captions.jpg", cols=4, step="check",
+                            labels=[f"{i}s" for i in range(len(caps))], cell_w=480) if caps else None
+    black = [{"start": float(a), "end": float(b), "dur": float(c)} for a, b, c in
+             re.findall(r"black_start:([\d.]+) black_end:([\d.]+) black_duration:([\d.]+)",
+                        ffmpeg_stderr(["-i", str(target), "-vf", "blackdetect=d=0.4:pix_th=0.10",
+                                       "-an", "-f", "null", "-"]))]
+    sil_log = ffmpeg_stderr(["-i", str(target), "-af", "silencedetect=noise=-45dB:d=0.6",
+                             "-vn", "-f", "null", "-"])
+    silences = [{"start": float(a), "end": float(b)} for a, b in
+                re.findall(r"silence_start: ([\d.]+).*?silence_end: ([\d.]+)", sil_log, re.S)]
+    loud = audio_measure(target)
+    issues = []
+    if isinstance(meta_dur, (int, float)) and abs(dur - meta_dur) > 0.5:
+        issues.append(f"时长 {dur:.2f}s 与 meta.dur {meta_dur}s 不符（检错版本或渲染截断）")
+    if black: issues.append(f"黑帧段 {len(black)} 处（≥0.4s）")
+    design_sil = (film.get("music") or {}).get("silences") or []
+    def in_design(s):
+        return any(isinstance(r, (list, tuple)) and len(r) == 2
+                   and r[0] - 0.05 <= s["start"] and s["end"] <= r[1] + 0.05 for r in design_sil)
+    long_sil = [s for s in silences if s["end"] - s["start"] > 1.2 and not in_design(s)]
+    if long_sil: issues.append(f"长静默 {len(long_sil)} 处（>1.2s，非设计静默）")
+    if loud["integrated_lufs"] is None:
+        issues.append("测不出响度（无音轨或静默音频）")
+    elif not (-15 <= loud["integrated_lufs"] <= -13):
+        issues.append(f"响度 {loud['integrated_lufs']} LUFS 偏离 -14±1")
+    if loud["true_peak_dbtp"] is None:
+        issues.append("测不出真峰值（无音轨或静默音频）")
+    elif loud["true_peak_dbtp"] > -1:
+        issues.append(f"真峰值 {loud['true_peak_dbtp']} dBTP > -1")
+    report = {"file": str(target), "duration": dur, "meta_dur": meta_dur,
+              "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+              "per_second_sheet": str(sheet) if sheet else None,
+              "caption_sheet": str(cap_sheet) if cap_sheet else None,
+              "black_frames": black, "silences": silences, "loudness": loud,
+              "issues": issues, "ok": not issues}
+    (out / "check-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    md = [f"# 自检报告 {target.name}", "",
+          f"- 时长: {dur:.2f}s（meta.dur {meta_dur}s）；检查时间: {report['checked_at']}",
+          f"- 逐秒帧拼图: {sheet}", f"- 字幕裁切拼图: {cap_sheet}",
+          f"- 黑帧段（≥0.4s）: {black or '无'}",
+          f"- 静默段（<-45dB, ≥0.6s）: {silences or '无'}",
+          f"- 响度: {loud['integrated_lufs']} LUFS / LRA {loud['lra_lu']} LU / 真峰值 {loud['true_peak_dbtp']} dBTP（目标 -14±1 LUFS、≤-1 dBTP）",
+          f"- 问题: {issues or '无（自动项通过；画面/字幕仍须人工看拼图）'}", ""]
+    (out / "check-report.md").write_text("\n".join(md), encoding="utf-8")
+    log("check", f"报告: {out}/check-report.md；问题: {issues or '无'}")
+    if issues:
+        raise StepError("check", "自检未通过（issues 非零退出，不交付）: " + "；".join(issues))
+    return report
+
+
+# ---------------------------------------------------------------- all / main
+def cmd_all(proj):
+    film = load_film(proj)
+    if (film.get("meta") or {}).get("voicePlaceholder"):
+        raise StepError("all", "meta.voicePlaceholder=true：占位配音不许走 all，删标记后重跑（voice 会生成真配音）")
+    cmd_fonts(proj)
+    cmd_voice(proj)
+    cmd_validate(proj)
+    cmd_storyboard(proj)
+    final = cmd_render(proj)             # 含 srt + 封面 poster.jpg
+    cmd_check(proj, file=str(final))     # issues 时抛错，all 不报全部完成
+    log("all", f"全部完成: {final}（含 srt、封面 out/poster.jpg、自检报告 out/check-report.md）")
+    return final
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="cn.py", description="daiying-caption-news 一条命令 CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("new", "validate", "fonts", "voice", "storyboard", "sample",
+                 "render", "cover", "srt", "check", "all"):
+        p = sub.add_parser(name)
+        p.add_argument("project")
+        if name in ("fonts", "voice"):
+            p.add_argument("--force", action="store_true")
+        if name == "voice":
+            p.add_argument("--no-asr", action="store_true",
+                           help="已禁用：无 ASR 词级时码不许校验/渲染（传了直接报错）")
+        if name == "sample":
+            p.add_argument("--dur", type=float, default=30.0)
+        if name == "check":
+            p.add_argument("--file", default=None)
+            p.add_argument("--expect-dur", type=float, default=None)
+        if name == "cover":
+            p.add_argument("--at", type=float, default=None)
+            p.add_argument("--out", default=None)
+        if name == "srt":
+            p.add_argument("--out", default=None)
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "new":
+            cmd_new(args.project)
+        else:
+            proj = Path(args.project).expanduser().resolve()
+            if not proj.exists():
+                raise StepError(args.cmd, f"工程目录不存在: {proj}")
+            if args.cmd == "validate": cmd_validate(proj)
+            elif args.cmd == "fonts": cmd_fonts(proj, args.force)
+            elif args.cmd == "voice": cmd_voice(proj, args.force, asr=not args.no_asr)
+            elif args.cmd == "storyboard": cmd_storyboard(proj)
+            elif args.cmd == "sample": cmd_render(proj, sample_dur=args.dur)
+            elif args.cmd == "render": cmd_render(proj)
+            elif args.cmd == "cover": cmd_cover(proj, at=args.at, out=args.out)
+            elif args.cmd == "srt": cmd_srt(proj, out=args.out)
+            elif args.cmd == "check": cmd_check(proj, args.file, expect_dur=args.expect_dur)
+            elif args.cmd == "all": cmd_all(proj)
+    except StepError as e:
+        print(f"失败 [{e.step}]: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

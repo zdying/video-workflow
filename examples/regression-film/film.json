@@ -1,0 +1,298 @@
+{
+ "_comment": "回归示例：18 秒覆盖 hook/photo/ledger/mapRoute/document/end 六类镜头与双语字幕。素材代码绘制、配音合成占位（meta.voicePlaceholder=true），见 README.md。",
+ "version": 1,
+ "meta": {
+  "_comment": "titleZh/titleEn 片名；bugZh/bugEn 右上角台标；dur 总时长；fps/width/height 定版 30/1920x1080。voicePlaceholder=true 表示占位音轨（all 跳过配音），正式版删掉。",
+  "titleZh": "一条河的账本",
+  "titleEn": "A River Ledger",
+  "bugZh": "示例新闻",
+  "bugEn": "EXAMPLE NEWS",
+  "dur": 18,
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "voicePlaceholder": true
+ },
+ "shots": [
+  {
+   "_comment": "shot:{id,a,b,type,asset?,credit?,source?,params?} type∈footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|custom。首尾相接不重叠；单镜>6s 报错级警告；footage/photo/document 必须 asset；credit=素材署名上屏，source=数据来源标签上屏。",
+   "id": "S01",
+   "a": 0,
+   "b": 3,
+   "type": "hook",
+   "source": "示例数据 · 2026",
+   "params": {
+    "kicker": "先说结论",
+    "value": 30,
+    "unit": "%",
+    "subject": "一年少了三成水"
+   }
+  },
+  {
+   "id": "S02",
+   "a": 3,
+   "b": 6,
+   "type": "photo",
+   "asset": "assets/photo.jpg",
+   "credit": "代码绘制示意图 · 无第三方版权",
+   "source": "示意图",
+   "params": {
+    "zoom": [
+     1.0,
+     1.08
+    ],
+    "focus": [
+     0.5,
+     0.55
+    ]
+   }
+  },
+  {
+   "_comment": "ledger params:{titleZh,titleEn,unit,rows:[{label,value,hot?}]} 逐行入场，hot 行高亮。",
+   "id": "S03",
+   "a": 6,
+   "b": 9.5,
+   "type": "ledger",
+   "source": "示例数据 · 2026",
+   "params": {
+    "titleZh": "水量账本",
+    "titleEn": "Water ledger",
+    "unit": "亿立方米",
+    "rows": [
+     {
+      "label": "上游来水",
+      "value": 120
+     },
+     {
+      "label": "沿途取水",
+      "value": -45
+     },
+     {
+      "label": "蒸发渗漏",
+      "value": -15
+     },
+     {
+      "label": "入海水量",
+      "value": 60,
+      "hot": true
+     }
+    ]
+   }
+  },
+  {
+   "_comment": "mapRoute params:{route:[[x,y]..],points:[{x,y,label,en,at}],titleZh,titleEn} 坐标 0-1 归一化；asset 可选底图，空则账本底。",
+   "id": "S04",
+   "a": 9.5,
+   "b": 12.5,
+   "type": "mapRoute",
+   "credit": "代码绘制示意 · 无第三方版权",
+   "source": "示意路线",
+   "params": {
+    "titleZh": "从源头到入海口",
+    "titleEn": "Source to sea",
+    "route": [
+     [
+      0.18,
+      0.72
+     ],
+     [
+      0.42,
+      0.5
+     ],
+     [
+      0.66,
+      0.42
+     ],
+     [
+      0.84,
+      0.28
+     ]
+    ],
+    "points": [
+     {
+      "x": 0.18,
+      "y": 0.72,
+      "label": "源头",
+      "en": "Source",
+      "at": 0.2
+     },
+     {
+      "x": 0.42,
+      "y": 0.5,
+      "label": "水库",
+      "en": "Reservoir",
+      "at": 0.9
+     },
+     {
+      "x": 0.66,
+      "y": 0.42,
+      "label": "灌区",
+      "en": "Irrigation",
+      "at": 1.6
+     },
+     {
+      "x": 0.84,
+      "y": 0.28,
+      "label": "入海口",
+      "en": "Sea",
+      "at": 2.3
+     }
+    ]
+   }
+  },
+  {
+   "_comment": "document 必须 asset（文件页图片）；params.marks=[{x,y,w,h,at,dur}] 高亮框（0-1 相对页面），params.big={value,label} 大数字。",
+   "id": "S05",
+   "a": 12.5,
+   "b": 15,
+   "type": "document",
+   "asset": "assets/document.png",
+   "credit": "代码绘制示意文件 · 无第三方版权",
+   "source": "调度令（示意）",
+   "params": {
+    "marks": [
+     {
+      "x": 0.13,
+      "y": 0.19,
+      "w": 0.74,
+      "h": 0.08,
+      "at": 0.4,
+      "dur": 0.5
+     }
+    ],
+    "big": {
+     "value": 40,
+     "label": "生态流量底线 m³/s"
+    }
+   }
+  },
+  {
+   "id": "S06",
+   "a": 15,
+   "b": 18,
+   "type": "end",
+   "params": {
+    "titleZh": "账算清了，水才留得住",
+    "titleEn": "Count the water, keep the river",
+    "signoff": "示例新闻 · EXAMPLE NEWS"
+   }
+  }
+ ],
+ "captions": [
+  {
+   "_comment": "caption:{id,t0,t1,zh,en,big?} zh 用 | 分语块（2-3 块、逐块入场）、{关键词} 高亮；停留≥1.8s；big 为结论句放大。也可 {id,clause:{line,startWord,endWord},zh,en} 由词级时码编译。分句与配音逐句对应，不合并成长字幕。",
+   "id": "C01",
+   "t0": 0.2,
+   "t1": 2.8,
+   "zh": "先说结论|这条河少了{三成水}",
+   "en": "The bottom line: this river lost 30% of its water."
+  },
+  {
+   "id": "C02",
+   "t0": 3.2,
+   "t1": 5.8,
+   "zh": "河道比十年前|{窄了一半}",
+   "en": "The channel is half as wide as a decade ago."
+  },
+  {
+   "id": "C03",
+   "t0": 6.2,
+   "t1": 9.3,
+   "zh": "账本上|入海水量只剩{60}",
+   "en": "On the ledger, only 60 reaches the sea."
+  },
+  {
+   "id": "C04",
+   "t0": 9.7,
+   "t1": 12.3,
+   "zh": "水从源头|一路被{截走}",
+   "en": "Water is taken all along the route."
+  },
+  {
+   "id": "C05",
+   "t0": 12.7,
+   "t1": 14.8,
+   "zh": "调度令写明|{生态流量}底线",
+   "en": "The order sets an ecological flow floor."
+  },
+  {
+   "id": "C06",
+   "t0": 15.2,
+   "t1": 17.8,
+   "zh": "账算清了|{水才留得住}",
+   "en": "Count the water, keep the river.",
+   "big": 1.25
+  }
+ ],
+ "music": {
+  "_comment": "mix.py 读取。chords=[[t0,t1,根音,''大调/'m'小调]]；thin=转折收薄段（去鼓留铺底）；silences 仅设计静默；hits 重音点；foley 只跟图形动作。不要 whoosh/铃音/只剩环境声，校验拦截。",
+  "bpm": 112,
+  "chords": [
+   [
+    0,
+    6,
+    "A",
+    "m"
+   ],
+   [
+    6,
+    12.5,
+    "C",
+    ""
+   ],
+   [
+    12.5,
+    18,
+    "A",
+    ""
+   ]
+  ],
+  "thin": [
+   [
+    12.5,
+    15
+   ]
+  ],
+  "silences": [],
+  "hits": {
+   "hook": 0.13,
+   "turn": 6.0,
+   "end": 15.0
+  },
+  "foley": [
+   {
+    "t": 0.13,
+    "type": "slam"
+   },
+   {
+    "t": 3.2,
+    "type": "shutter"
+   },
+   {
+    "t": 6.2,
+    "type": "rattle",
+    "d": 0.5
+   },
+   {
+    "t": 9.7,
+    "type": "marker",
+    "d": 0.4
+   },
+   {
+    "t": 12.9,
+    "type": "stamp"
+   }
+  ]
+ },
+ "voice": {
+  "_comment": "配音行起始时刻，与 audio/lines.json 对应；混音按此摆放并 ducking。",
+  "starts": {
+   "L01": 0.2,
+   "L02": 3.2,
+   "L03": 6.2,
+   "L04": 9.7,
+   "L05": 12.7,
+   "L06": 15.2
+  }
+ }
+}

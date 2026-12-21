@@ -1,0 +1,16 @@
+素材与许可证（极光32秒样片重建，登记源：aurora-formation/SOURCES.jsonl 与 CREDITS.md）
+
+- 拉普兰极光延时（钩子/幕布/定格帧序列）：Harriniva Hotels & Safaris，CC BY 3.0，
+  https://commons.wikimedia.org/wiki/File:Aurora_borealis_timelapse.webm（画面右上角署名）
+- 紫色极光延时（S05f 帧序列）：HachiBoy，CC BY 4.0，
+  https://commons.wikimedia.org/wiki/File:Aurora_Borealis_over_Spruce_Woods,_Manitoba.webm（画面右上角署名）
+- 南极光 ISS 视角（S04 帧序列）：NASA Scientific Visualization Studio，公有领域
+- 太阳实拍 SDO（太阳风示意太阳圆盘 assets/sdo_38.jpg）：NASA GSFC，公有领域
+  （NASA 媒体一般不受版权保护）
+- 地球图阿波罗17号（示意图地球圆盘 assets/earth_900.jpg）：NASA/Apollo 17 crew，公有领域
+- 字体：Noto Sans SC（OFL）、Inter Tight（OFL），子集见 fonts/
+- 配音：Kokoro bm_george 语速1.12（Apache-2.0），复用原文件 P1/P2
+- 配乐：采样乐器（audio/mix.py，技能 core/audio sampler，120BPM 原参数移植）；
+  Samples (CC0): FreePats project (freepats.zenvoid.org), VS Chamber Orchestra:
+  Community Edition (Versilian Studios), Versilian Community Sample Library
+  (Versilian Studios)；数字滚轮 tick 为程序合成拟音

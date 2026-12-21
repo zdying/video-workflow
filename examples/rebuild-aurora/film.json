@@ -1,0 +1,486 @@
+{
+ "_comment": "极光32秒样片重建（基准 aurora_sample_32s_v2.mp4）。meta.look 显式选用 'aurora-night' 深蓝星尘预设（共享库默认 ledger 账本）。字幕 clause-only（无手写 t0/t1），由 cn.py validate 按词级时码编译为 film.compiled.json 后渲染。6个逻辑镜头；太阳风/磁层因单镜>6s校验拆a/b子镜，custom以params.origin锚定连续动画。fps用技能定版30（样片24）。",
+ "captions": [
+  {
+   "en": "Not as light,",
+   "id": "C01",
+   "zh": "它出发时|{不是光}",
+   "clause": {
+    "line": "P1",
+    "startWord": 11,
+    "endWord": 13
+   }
+  },
+  {
+   "en": "but as a wind of charged",
+   "id": "C02a",
+   "zh": "而是一股|{带电}",
+   "clause": {
+    "line": "P1",
+    "startWord": 14,
+    "endWord": 19
+   }
+  },
+  {
+   "en": "particles streaming from the Sun:",
+   "id": "C02b",
+   "zh": "{粒子流}|来自太阳",
+   "clause": {
+    "line": "P1",
+    "startWord": 20,
+    "endWord": 24
+   }
+  },
+  {
+   "en": "the solar wind.",
+   "id": "C03",
+   "zh": "这就是|{太阳风}",
+   "clause": {
+    "line": "P1",
+    "startWord": 25,
+    "endWord": 27
+   }
+  },
+  {
+   "en": "It races through space at hundreds of kilometers every second,",
+   "id": "C04",
+   "zh": "每秒|{数百公里}",
+   "clause": {
+    "line": "P1",
+    "startWord": 28,
+    "endWord": 37
+   }
+  },
+  {
+   "en": "and after a few days, it reaches Earth.",
+   "id": "C05",
+   "zh": "几天之后|{抵达地球}",
+   "clause": {
+    "line": "P1",
+    "startWord": 38,
+    "endWord": 45
+   }
+  },
+  {
+   "en": "Earth is not defenseless.",
+   "id": "C06",
+   "zh": "地球并非|{毫无防备}",
+   "clause": {
+    "line": "P2",
+    "startWord": 0,
+    "endWord": 3
+   }
+  },
+  {
+   "en": "Its magnetic field forms",
+   "id": "C07a",
+   "zh": "它的磁场|{形成}",
+   "clause": {
+    "line": "P2",
+    "startWord": 4,
+    "endWord": 7
+   }
+  },
+  {
+   "en": "a vast shield,",
+   "id": "C07b",
+   "zh": "一道|{巨大护盾}",
+   "clause": {
+    "line": "P2",
+    "startWord": 8,
+    "endWord": 10
+   }
+  },
+  {
+   "en": "the magnetosphere, that turns most of the solar wind aside.",
+   "id": "C08",
+   "zh": "磁层把太阳风|{挡向两侧}",
+   "clause": {
+    "line": "P2",
+    "startWord": 11,
+    "endWord": 20
+   }
+  },
+  {
+   "en": "But the shield does not simply block the storm.",
+   "id": "C09",
+   "zh": "护盾不只是|{阻挡}风暴",
+   "clause": {
+    "line": "P2",
+    "startWord": 21,
+    "endWord": 29
+   }
+  },
+  {
+   "en": "It also collects its energy.",
+   "id": "C10",
+   "zh": "它还会|{收集能量}",
+   "clause": {
+    "line": "P2",
+    "startWord": 30,
+    "endWord": 34
+   }
+  }
+ ],
+ "meta": {
+  "bugEn": "AURORA",
+  "bugZh": "极光",
+  "cover": {
+   "at": 30.0,
+   "titleZh": "极光，是地球大气|自己在发光"
+  },
+  "dur": 32,
+  "fps": 30,
+  "height": 1080,
+  "titleEn": "The Aurora: Earth's Air, Lit From Within",
+  "titleZh": "极光，是地球大气自己在发光",
+  "width": 1920,
+  "look": "aurora-night",
+  "bugTopicZh": "大气发光"
+ },
+ "music": {
+  "_comment": "120BPM、根音A2/F2/G2/A2每2秒循环、26-32收薄、钩子重击0秒、数字滚轮tick 0.15-0.95。无whoosh/铃音/风声底。采样配乐（renderer:sampler）。",
+  "bpm": 120,
+  "chords": [
+   [
+    0,
+    2,
+    "A",
+    "m"
+   ],
+   [
+    2,
+    4,
+    "F",
+    ""
+   ],
+   [
+    4,
+    6,
+    "G",
+    ""
+   ],
+   [
+    6,
+    8,
+    "A",
+    "m"
+   ],
+   [
+    8,
+    10,
+    "A",
+    "m"
+   ],
+   [
+    10,
+    12,
+    "F",
+    ""
+   ],
+   [
+    12,
+    14,
+    "G",
+    ""
+   ],
+   [
+    14,
+    16,
+    "A",
+    "m"
+   ],
+   [
+    16,
+    18,
+    "A",
+    "m"
+   ],
+   [
+    18,
+    20,
+    "F",
+    ""
+   ],
+   [
+    20,
+    22,
+    "G",
+    ""
+   ],
+   [
+    22,
+    24,
+    "A",
+    "m"
+   ],
+   [
+    24,
+    26,
+    "A",
+    "m"
+   ],
+   [
+    26,
+    28,
+    "F",
+    ""
+   ],
+   [
+    28,
+    30,
+    "G",
+    ""
+   ],
+   [
+    30,
+    32,
+    "A",
+    "m"
+   ]
+  ],
+  "foley": [
+   {
+    "d": 0.8,
+    "t": 0.15,
+    "type": "rattle"
+   }
+  ],
+  "hits": {
+   "hook": 0
+  },
+  "silences": [],
+  "thin": [
+   [
+    26,
+    32
+   ]
+  ],
+  "renderer": "sampler"
+ },
+ "shots": [
+  {
+   "a": 0,
+   "asset": "frames/hook/f_001.jpg",
+   "b": 4.5,
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "id": "S01-hook",
+   "params": {
+    "bgAsset": "frames/hook/f",
+    "bgFrames": 138,
+    "delay": 0.08,
+    "en": "The light over the Arctic tonight began 150 million kilometers away.",
+    "enY": 1014,
+    "kicker": "今夜北极上空的光，源头在",
+    "kickerBar": false,
+    "kickerSize": 44,
+    "kickerY": 700,
+    "numSize": 190,
+    "numY": 888,
+    "pattern": "frames/hook/f_{i:03d}.jpg",
+    "rollDur": 0.8,
+    "unit": "公里外",
+    "unitSize": 64,
+    "value": 150000000,
+    "zoom": [
+     1,
+     1
+    ],
+    "kind": "auroraHook",
+    "frames": 138,
+    "hookEnExclusive": true,
+    "footage": true
+   },
+   "type": "custom",
+   "source": "Harriniva Hotels & Safaris · CC BY 3.0"
+  },
+  {
+   "a": 4.5,
+   "asset": "frames/curtain/f_001.jpg",
+   "b": 9.0,
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "id": "S02-curtain",
+   "params": {
+    "frames": 138,
+    "pattern": "frames/curtain/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ]
+   },
+   "type": "footage"
+  },
+  {
+   "a": 9.0,
+   "b": 12.0,
+   "id": "S03-wind",
+   "params": {
+    "earthAsset": "assets/earth_900.jpg",
+    "earthAt": 5,
+    "earthLabel": "地球",
+    "fastAt": 1.5,
+    "kind": "auroraWind",
+    "particles": 170,
+    "seed": 7,
+    "speed": [
+     260,
+     520
+    ],
+    "streamLabel": "太阳风 · 每秒数百公里",
+    "sunAsset": "assets/sdo_38.jpg",
+    "sunLabel": "太阳"
+   },
+   "type": "custom",
+   "credit": "太阳 NASA GSFC · 地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S03f-curtain2",
+   "a": 12.0,
+   "b": 14.5,
+   "type": "footage",
+   "asset": "frames/curtain2/f_001.jpg",
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "params": {
+    "frames": 75,
+    "pattern": "frames/curtain2/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "a": 14.5,
+   "asset": "frames/earth/f_001.jpg",
+   "b": 16.0,
+   "id": "S04-iss",
+   "params": {
+    "frames": 57,
+    "pattern": "frames/earth/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ]
+   },
+   "type": "footage",
+   "credit": "视频 NASA SVS · 公有领域"
+  },
+  {
+   "a": 16.0,
+   "b": 19.0,
+   "id": "S05a-magnetosphere",
+   "params": {
+    "earthAsset": "assets/earth_900.jpg",
+    "earthLabel": "地球",
+    "fieldLabel": "磁层",
+    "kind": "auroraMagnetosphere",
+    "particles": 130,
+    "seed": 11,
+    "speed": 430,
+    "streamLabel": "太阳风"
+   },
+   "type": "custom",
+   "credit": "地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S05f-spruce",
+   "a": 19.0,
+   "b": 21.5,
+   "type": "footage",
+   "asset": "frames/spruce/f_001.jpg",
+   "credit": "视频 HachiBoy · CC BY 4.0",
+   "params": {
+    "frames": 75,
+    "pattern": "frames/spruce/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "a": 21.5,
+   "b": 24.0,
+   "id": "S05b-magnetosphere",
+   "params": {
+    "earthAsset": "assets/earth_900.jpg",
+    "earthLabel": "地球",
+    "fieldLabel": "磁层",
+    "kind": "auroraMagnetosphere",
+    "particles": 130,
+    "seed": 11,
+    "speed": 430,
+    "streamLabel": "太阳风"
+   },
+   "type": "custom",
+   "credit": "地球 NASA/Apollo 17 · 公有领域"
+  },
+  {
+   "id": "S06f-ending",
+   "a": 24.0,
+   "b": 29.0,
+   "type": "footage",
+   "asset": "frames/ending/f_001.jpg",
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "params": {
+    "frames": 150,
+    "pattern": "frames/ending/f_{i:03d}.jpg",
+    "zoom": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "a": 29.0,
+   "asset": "assets/freeze.jpg",
+   "b": 32.0,
+   "credit": "视频 Harriniva Hotels & Safaris · CC BY 3.0",
+   "id": "S06-freeze",
+   "params": {
+    "box": [
+     1740,
+     700
+    ],
+    "bracketLen": 90,
+    "drift": 0.05,
+    "focus": [
+     960,
+     440
+    ],
+    "freezeAt": 0,
+    "saturate": 1,
+    "timecodeChip": false,
+    "zoomTo": 1.08,
+    "zoom": [
+     1,
+     1.08
+    ]
+   },
+   "type": "freeze"
+  }
+ ],
+ "version": 1,
+ "voice": {
+  "_comment": "复用原配音文件audio/vo/P1.wav、P2.wav（Kokoro bm_george语速1.12），起点与原mix一致；P2在32秒处随样片截断。",
+  "starts": {
+   "P1": 0.4,
+   "P2": 17.7
+  },
+  "clips": {
+   "P2": 14.3
+  },
+  "noCaption": [
+   {
+    "line": "P1",
+    "startWord": 0,
+    "endWord": 10
+   },
+   {
+    "line": "P2",
+    "startWord": 35,
+    "endWord": 94
+   }
+  ]
+ }
+}

@@ -1,0 +1,3 @@
+# Music tier: core/audio/pluck.py (numba). core/audio/sampler.py needs only the core tier plus its sample libraries
+# (sh scripts/fetch.sh instruments <lib>). Install: sh scripts/setup.sh deps music
+numba

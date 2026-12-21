@@ -1,0 +1,529 @@
+// tests/timeline.test.mjs — lib/timeline.mjs 单元测试（node --test）
+// 依据 docs/CONTRACT.md：validateFilm / compileCaptions / captionTimingErrors /
+// SHOT_TYPES / CAPTION_PARAMS（定版参数锁定）。
+//
+// 词级时码格式（lib 已文档化形状）：
+//   wordTimings = { [lineId]: [{word, start, end}, ...] }
+// 注意：原版 core/tts/asr_check.py 写出的 words.json 是元组形
+//   { [lineId]: [[word, startSec, endSec], ...] }，见文末兼容性测试。
+// caption.clause = { line, startWord, endWord }，下标为该行内词序（含两端）。
+// 编译规则（代应定版）：t0 = max(0, 首词 start - leadIn 0.2)，
+//   t1 = 末词 end + holdAfter 0.4，且不越过下一条字幕的 t0（鸟片旧做法）。
+// 编译后的 caption 必须保留 id/zh/en/clause，否则 captionTimingErrors 无从核对。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const libPath = path.join(here, '..', 'lib', 'timeline.mjs');
+const libExists = existsSync(libPath);
+const lib = libExists ? await import(libPath) : null;
+const skip = libExists ? false : 'lib/timeline.mjs 尚未就绪（等待整合后运行）';
+
+// 代应定版参数（CONTRACT「字幕定版参数」），逐项锁定，改动必须先经代应确认。
+const LOCKED_PARAMS = {
+  chunkStagger: 0.22, // 语块错峰
+  chunkIn: 0.38,      // 语块入场时长
+  scaleFrom: 1.12,    // 入场缩放 1.12 -> 1（渐入）
+  highlightWipe: 0.30,// 黄块展开
+  enFade: 0.40,       // 英文淡入
+  leadIn: 0.2,        // 字幕提前于配音
+  holdAfter: 0.4,     // 句后停留
+  zhSize: 88,
+  enSize: 33,
+  x: 120,
+  zhY: 948,
+  enY: 1014,
+  honey: '#FFC21A',
+  ivory: '#F7F5EF',
+  ink: '#0E0E0C',
+};
+
+const CONTRACT_SHOT_TYPES = [
+  'footage', 'photo', 'hook', 'ledger', 'lineChart', 'barChart', 'split',
+  'grid', 'freeze', 'mapRoute', 'document', 'title', 'end', 'custom',
+];
+
+function validFilm() {
+  // 合法工程（fail-closed 口径）：实拍占比 6/12=50%、切点 0.5 网格、credit/source 齐、
+  // 字幕 clause 锚点（手写 t0/t1 只作编译缓存）、关键词恰好一个、en 必填、music 120 BPM。
+  return {
+    version: 1,
+    meta: {
+      titleZh: '月球背面', titleEn: 'The Far Side of the Moon',
+      bugZh: '月球', bugEn: 'MOON', dur: 12, fps: 30, width: 1920, height: 1080,
+    },
+    shots: [
+      { id: 's1', a: 0, b: 3, type: 'footage', asset: 'assets/moon', credit: 'NASA · 公共领域' },
+      { id: 's2', a: 3, b: 6, type: 'footage', asset: 'assets/luna', credit: 'NASA · 公共领域' },
+      { id: 's3', a: 6, b: 9, type: 'photo', asset: 'assets/luna3.jpg', credit: 'NASA · 公共领域', params: { zoom: [1.0, 1.08] } },
+      { id: 's4', a: 9, b: 12, type: 'ledger', source: 'NASA · 1959' },
+    ],
+    captions: [
+      { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.3, t1: 4.3, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' },
+      { id: 'c2', clause: { line: 'L02', startWord: 0, endWord: 4 }, t0: 5.3, t1: 9.3, zh: '一九五九年|{月球三号}绕到背后', en: 'In 1959, Luna 3 swung behind it.' },
+      { id: 'c3', clause: { line: 'L03', startWord: 0, endWord: 4 }, t0: 9.5, t1: 11.5, zh: '人类第一次|看见{背面}', en: 'Humans saw the far side first.' },
+    ],
+    music: { bpm: 120, instruments: ['marimba', 'electric_bass'], foley: [{ t: 0.5, type: 'rattle' }], thin: [[9, 10.5]] },
+    voice: { starts: { L01: 0.5, L02: 5.5, L03: 9.7 } },
+  };
+}
+
+// errors 允许字符串或 {message} 对象；统一成文本后断言。
+const errText = (r) => (r?.errors ?? []).map((e) => String(e?.message ?? e)).join('\n');
+function expectInvalid(film, pattern, label) {
+  const r = lib.validateFilm(film);
+  assert.equal(r.ok, false, `${label}：ok 应为 false，实际 errors=${errText(r)}`);
+  assert.ok(Array.isArray(r.errors) && r.errors.length > 0, `${label}：errors 应非空`);
+  assert.ok(Array.isArray(r.warnings), `${label}：warnings 应为数组`);
+  assert.match(errText(r), pattern, `${label}：错误信息应能定位问题，实际：${errText(r)}`);
+  return r;
+}
+const approx = (actual, expected, label) =>
+  assert.ok(Math.abs(actual - expected) <= 0.011, `${label}：期望 ≈${expected}，实际 ${actual}`);
+
+test('lib/timeline.mjs 存在且导出契约 API', () => {
+  assert.ok(libExists, 'lib/timeline.mjs 不存在：共享库尚未整合，测试无法运行');
+  for (const name of ['validateFilm', 'compileCaptions', 'captionTimingErrors']) {
+    assert.equal(typeof lib[name], 'function', `应导出函数 ${name}`);
+  }
+  assert.ok(lib.SHOT_TYPES, '应导出 SHOT_TYPES');
+  assert.ok(lib.CAPTION_PARAMS, '应导出 CAPTION_PARAMS');
+});
+
+test('CAPTION_PARAMS 定版参数锁定', { skip }, () => {
+  for (const [k, v] of Object.entries(LOCKED_PARAMS)) {
+    assert.deepEqual(lib.CAPTION_PARAMS[k], v, `CAPTION_PARAMS.${k} 应为 ${v}（定版，勿擅改）`);
+  }
+  // 若实现额外暴露字重/阴影/黄块间距，同样锁定代应定版值：900 字重、无阴影。
+  const p = lib.CAPTION_PARAMS;
+  if ('zhWeight' in p) assert.equal(p.zhWeight, 900);
+  if ('fontWeight' in p) assert.equal(p.fontWeight, 900);
+  if ('shadow' in p) assert.ok(!p.shadow, '字幕无阴影（防重影）');
+  if ('shadowBlur' in p) assert.equal(p.shadowBlur, 0, '字幕无阴影（防重影）');
+});
+
+test('SHOT_TYPES 覆盖契约全部镜头类型', { skip }, () => {
+  const types = [...lib.SHOT_TYPES];
+  for (const t of CONTRACT_SHOT_TYPES) assert.ok(types.includes(t), `SHOT_TYPES 缺 ${t}`);
+});
+
+test('合法 film 通过校验', { skip }, () => {
+  const r = lib.validateFilm(validFilm());
+  assert.equal(r.ok, true, `合法 film 不应报错：${errText(r)}`);
+  assert.deepEqual(r.errors, []);
+  assert.ok(Array.isArray(r.warnings));
+});
+
+test('clause 形式字幕（无 t0/t1）合法', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' },
+  ];
+  const r = lib.validateFilm(film);
+  assert.equal(r.ok, true, `clause 字幕不应报错：${errText(r)}`);
+});
+
+test('镜头重叠报错', { skip }, () => {
+  const film = validFilm();
+  film.shots[1].a = 4.5; // 与 s1 [0,5] 重叠
+  expectInvalid(film, /overlap|重叠|s2/i, '镜头重叠');
+});
+
+test('hook 英文行与字幕卡同时出现报错（二选一）', { skip }, () => {
+  const film = validFilm();
+  film.shots[2] = {
+    id: 's3', a: 6, b: 9, type: 'hook', source: '示例数据',
+    params: { kicker: '先说结论', value: 30, unit: '%', subject: '少了三成', en: 'This river lost 30% of its water in a year' },
+  };
+  expectInvalid(film, /hook.*params\.en.*字幕 c2|params\.en.*同时出现/, 'hook 英文行与字幕叠加');
+  // 删掉 hook 英文行、只保留字幕卡英文行后应通过
+  delete film.shots[2].params.en;
+  const r = lib.validateFilm(film);
+  assert.equal(r.ok, true, `只保留一套英文行后不应报错：${errText(r)}`);
+});
+
+test('镜头超 6 秒报错', { skip }, () => {
+  const film = validFilm();
+  film.shots = [
+    { id: 's1', a: 0, b: 7, type: 'footage' },
+    { id: 's2', a: 7, b: 12, type: 'photo' },
+    { id: 's3', a: 12, b: 15, type: 'ledger' },
+    { id: 's4', a: 15, b: 18, type: 'end' },
+  ];
+  expectInvalid(film, /6|long|duration|时长|超|s1/i, '镜头超6秒');
+});
+
+test('未知镜头类型报错', { skip }, () => {
+  const film = validFilm();
+  film.shots[0].type = 'droneOrbit';
+  expectInvalid(film, /type|类型|droneOrbit|s1/i, '未知镜头类型');
+});
+
+test('字幕超长报错（不合并长字幕）', { skip }, () => {
+  const film = validFilm();
+  // 48 个汉字塞进一条字幕：任何合理上限都应拦截，须按配音分句拆开。
+  film.captions[0].zh = '这是一条明显过长的字幕用来验证校验器会不会拦截它|因为字幕必须按照配音分句逐句显示不能合并成长字幕|{关键词}';
+  film.captions[0].t1 = 5.3;
+  expectInvalid(film, /long|length|字|超|c1/i, '字幕超长');
+});
+
+test('字幕多关键词报错（每条至多一个高亮）', { skip }, () => {
+  const film = validFilm();
+  film.captions[0].zh = '{月球}的另一面|{从不朝向}地球';
+  expectInvalid(film, /keyword|highlight|关键词|高亮|c1/i, '多关键词');
+});
+
+test('字幕时长 < 1.8 秒报错', { skip }, () => {
+  const film = validFilm();
+  film.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 1.5, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' };
+  expectInvalid(film, /1\.8|short|dwell|时长|停留|c1/i, '字幕时长过短');
+});
+
+test('字幕 t1<=t0 与超出片长报错', { skip }, () => {
+  const a = validFilm();
+  a.captions[0].t1 = a.captions[0].t0;
+  expectInvalid(a, /t1|t0|time|时间|c1/i, 't1<=t0');
+  const b = validFilm();
+  b.captions[2].t0 = 10; b.captions[2].t1 = 13; // dur=12
+  expectInvalid(b, /dur|end|超出|片长|c3/i, '字幕超出片长');
+});
+
+// —— clause 编译：词级时码 -> t0/t1 ——
+const W = (word, start, end) => ({ word, start, end });
+const WORDS = {
+  L01: [W('The', 2.0, 2.3), W('Moon', 2.3, 2.7), W('never', 2.7, 3.1),
+        W('faces', 3.1, 3.5), W('Earth', 3.5, 4.0)],
+  L02: [W('It', 4.5, 4.7), W('stays', 4.7, 5.1), W('hidden', 5.1, 5.8)],
+};
+const asArray = (out) => (Array.isArray(out) ? out : out?.captions);
+
+test('compileCaptions：t0=首词-0.2，t1=末词+0.4', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+  ];
+  const caps = asArray(lib.compileCaptions(film, WORDS));
+  assert.ok(Array.isArray(caps) && caps.length === 1, '应返回编译后字幕数组');
+  approx(caps[0].t0, 1.8, 't0（2.0-0.2）');
+  approx(caps[0].t1, 4.4, 't1（4.0+0.4）');
+  assert.equal(caps[0].id, 'c1');
+  assert.equal(caps[0].zh, film.captions[0].zh);
+  assert.equal(caps[0].en, film.captions[0].en);
+  assert.deepEqual(caps[0].clause, film.captions[0].clause, '编译后须保留 clause 供时码核对');
+});
+
+test('compileCaptions：t1 不越过下一条 t0，t0 不小于 0', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+    { id: 'c2', clause: { line: 'L02', startWord: 0, endWord: 2 }, zh: '它始终|{藏着}', en: 'It stays hidden' },
+  ];
+  const caps = asArray(lib.compileCaptions(film, WORDS));
+  approx(caps[1].t0, 4.3, 'c2 t0（4.5-0.2）');
+  approx(caps[0].t1, 4.3, 'c1 t1 应被下一条 t0 截断（原 4.4）');
+  approx(caps[1].t1, 6.2, 'c2 t1（5.8+0.4）');
+
+  const early = validFilm();
+  early.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球|{升起}', en: 'The Moon rises' },
+  ];
+  const caps2 = asArray(lib.compileCaptions(early, { L01: [W('The', 0.1, 0.4), W('Moon', 0.4, 0.9)] }));
+  approx(caps2[0].t0, 0, 't0 下限为 0');
+});
+
+test('captionTimingErrors：对齐无误，错位被检出', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+  ];
+  const good = asArray(lib.compileCaptions(film, WORDS));
+  const goodErrs = lib.captionTimingErrors(good, { L01: WORDS.L01 });
+  assert.ok(Array.isArray(goodErrs), 'captionTimingErrors 应返回数组');
+  assert.deepEqual(goodErrs, [], `对齐字幕不应报错：${JSON.stringify(goodErrs)}`);
+
+  // 整体后移 0.8 秒：字幕晚于配音出现、句后拖太久，必须检出。
+  const shifted = good.map((c) => ({ ...c, t0: c.t0 + 0.8, t1: c.t1 + 0.8 }));
+  assert.ok(lib.captionTimingErrors(shifted, { L01: WORDS.L01 }).length > 0, '后移 0.8 秒应被检出');
+
+  // 字幕在配音说完前消失，必须检出。
+  const cutShort = good.map((c) => ({ ...c, t1: 3.6 }));
+  assert.ok(lib.captionTimingErrors(cutShort, { L01: WORDS.L01 }).length > 0, '提前消失应被检出');
+});
+
+test('连续口播封顶停留属例外：下一句紧跟时不报停留不足', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 2 }, zh: '月球|{从不}朝向', en: 'The Moon never' },
+    { id: 'c2', clause: { line: 'L01', startWord: 3, endWord: 4 }, zh: '朝向|{地球}', en: 'faces Earth' },
+  ];
+  const words = { L01: [['The', 2.0, 2.5], ['Moon', 2.5, 3.0], ['never', 3.0, 3.6],
+                        ['faces', 3.65, 4.1], ['Earth', 4.1, 4.6]] };
+  const caps = asArray(lib.compileCaptions(film, words));
+  assert.equal(caps[0].dwellException, true, '封顶停留应记例外');
+  assert.deepEqual(lib.captionTimingErrors(caps, words), [], '连续口播封顶不应报错');
+});
+
+test('compileCaptions 接受原版 words.json 元组格式（兼容性缺口）', { skip }, () => {
+  // core/tts/asr_check.py 写出 {lineId: [[word, start, end], ...]}。
+  // 若此测试失败，说明 lib 尚不能直吃 ASR 产物，需在 normWord 增加元组分支
+  // 或由 tools/cn.py 转换——二选一，由协调者定，不要静默绕过。
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+  ];
+  const tupleWords = { L01: [['The', 2.0, 2.3], ['Moon', 2.3, 2.7], ['never', 2.7, 3.1], ['faces', 3.1, 3.5], ['Earth', 3.5, 4.0]] };
+  const caps = asArray(lib.compileCaptions(film, tupleWords));
+  approx(caps[0].t0, 1.8, '元组格式 t0');
+  approx(caps[0].t1, 4.4, '元组格式 t1');
+});
+
+test('长句优先缩小保持一句一条：fit≥0.82 放行，超下限才拆句', { skip }, () => {
+  const film = validFilm();
+  // 17 字估算宽约 1530+间距，fit≈0.9 → 放行并警告注明缩小
+  film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 5, zh: '太阳风把能量|{源源不断}送进磁层深处', en: 'The solar wind keeps pouring energy in' }];
+  const r1 = lib.validateFilm(film);
+  assert.ok(!r1.errors.some(e => e.includes('c1') && e.includes('拆句')), `fit 内不应要求拆句：${JSON.stringify(r1.errors)}`);
+  // 24 字估算宽远超，fit<0.82 → 报错拆句
+  film.captions = [{ id: 'c2', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 6, zh: '太阳风把能量源源不断|{送进}磁层深处并长期储存起来等待释放', en: 'x' }];
+  const r2 = lib.validateFilm(film);
+  assert.ok(r2.errors.some(e => e.includes('c2') && e.includes('拆句')), `超下限应要求拆句：${JSON.stringify(r2.errors)}`);
+});
+
+test('字幕审计强制：无 clause 报错、提前量容差±0.15、手写时码受检', { skip }, () => {
+  const noAnchor = [{ id: 'c1', t0: 1.8, t1: 4.4, zh: '月球|{升起}', en: 'The Moon rises' }];
+  assert.ok(lib.captionTimingErrors(noAnchor, { L01: WORDS.L01 }).some(e => e.includes('clause')), '无锚点手写时码应报错');
+  const film = validFilm();
+  film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.9, t1: 4.4, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' }];
+  // 手写 t0 提前 0.9s：审计报错；compileCaptions 对偏差 >0.15s 的手写值直接抛错
+  assert.ok(lib.captionTimingErrors(film.captions, { L01: WORDS.L01 }).length > 0, '提前过量应报错');
+  assert.throws(() => lib.compileCaptions(film, WORDS), /手写 t0/, '手写偏差过大应抛错');
+  delete film.captions[0].t0; delete film.captions[0].t1;
+  const caps = asArray(lib.compileCaptions(film, WORDS));
+  approx(caps[0].t0, 1.8, 'compileCaptions 覆盖手写 t0');
+  // 提前量偏差 0.1s 在容差内放行，0.3s 报错
+  const within = caps.map(c => ({ ...c, t0: c.t0 - 0.1 }));
+  assert.deepEqual(lib.captionTimingErrors(within, { L01: WORDS.L01 }), [], '±0.15 内应放行');
+  const beyond = caps.map(c => ({ ...c, t0: c.t0 - 0.3 }));
+  assert.ok(lib.captionTimingErrors(beyond, { L01: WORDS.L01 }).length > 0, '超容差应报错');
+  // voice.starts 偏移：词时码行相对时间 + 起点
+  const caps2 = asArray(lib.compileCaptions(film, { lines: WORDS, starts: { L01: 10 } }));
+  approx(caps2[0].t0, 11.8, 'starts 偏移 t0');
+});
+
+// —— 审计修复探针：每条绕过路径必须失败（fail-closed）——
+
+test('探针 S1/S2：clause-only 无 words 编译抛错；无 clause 手写时码抛错', { skip }, () => {
+  const film = validFilm();
+  assert.throws(() => lib.compileCaptions(film, null), /无词级时码/);
+  assert.throws(() => lib.compileCaptions(film, {}), /无词级时码/);
+  const handwritten = validFilm();
+  handwritten.captions = [{ id: 'c1', t0: 0.3, t1: 4.3, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' }];
+  assert.throws(() => lib.compileCaptions(handwritten, WORDS), /缺 clause/);
+  expectInvalid(handwritten, /缺 clause/, 'validateFilm 手写时码');
+  // clause 锚到不存在的行
+  const badLine = validFilm();
+  badLine.captions[0].clause = { line: 'L99', startWord: 0, endWord: 4 };
+  assert.throws(() => lib.compileCaptions(badLine, WORDS), /没有配音行/);
+});
+
+test('探针 S4：声音禁令进 validateFilm 主路径（foley/instruments/events/params.events）', { skip }, () => {
+  for (const mutate of [
+    f => { f.music.foley = [{ t: 1, type: 'whoosh' }]; },
+    f => { f.music.foley = [{ t: 1, type: 'ding' }]; },
+    f => { f.music.instruments = ['marimba', 'glockenspiel']; },
+    f => { f.music.instruments = ['vibraphone']; },
+    f => { f.music.instruments = ['tubular_bells']; },
+    f => { f.music.events = [{ t: 1, type: 'bell' }]; },
+    f => { f.shots[0].params = { events: [{ at: 0.5, type: 'whoosh' }] }; },
+    f => { f.shots[0].params = { events: [{ at: 0.5, type: 'swooshUnknown' }] }; },
+    f => { f.music.foley = [{ t: 1, type: 'wind' }]; },
+  ]) {
+    const film = validFilm(); mutate(film);
+    assert.equal(lib.validateFilm(film).ok, false, JSON.stringify(film.music));
+  }
+  // 滚轮声保留、白名单内拟音放行
+  const ok = validFilm();
+  ok.music.foley = [{ t: 1, type: 'rattle' }, { t: 2, type: 'counter' }, { t: 3, type: 'shutter' }];
+  assert.equal(lib.validateFilm(ok).ok, true, errText(lib.validateFilm(ok)));
+  // bpm 非 120 报错
+  const bpm = validFilm(); bpm.music.bpm = 112;
+  expectInvalid(bpm, /bpm/, 'bpm 112');
+});
+
+test('探针 S7：覆盖率/锚词文本/末条 t1 上限', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+  ];
+  const caps = asArray(lib.compileCaptions(film, { L01: WORDS.L01 }));
+  assert.deepEqual(lib.captionTimingErrors(caps, { L01: WORDS.L01 }), []);
+  // 只锚部分口播：L02 整行无字幕 → 覆盖率报错；明确标记 noCaptionLines 才放行
+  assert.ok(lib.captionTimingErrors(caps, WORDS).some(e => e.includes('无字幕覆盖')));
+  assert.deepEqual(lib.captionTimingErrors(caps, WORDS, { noCaptionLines: ['L02'] }), []);
+  // 锚错词：en 与锚词不对应
+  const wrong = caps.map(c => ({ ...c, en: 'Something else entirely now' }));
+  assert.ok(lib.captionTimingErrors(wrong, { L01: WORDS.L01 }).some(e => e.includes('词不对应')));
+  // 末条 t1 任意延长到片尾 → 报错
+  const extended = caps.map(c => ({ ...c, t1: 11.5 }));
+  assert.ok(lib.captionTimingErrors(extended, { L01: WORDS.L01 }).some(e => e.includes('末条')));
+  // 数字词与数字互认：en 用数字、锚词拼写
+  const numFilm = validFilm();
+  numFilm.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 3 },
+    zh: '少了|{三成}', en: 'It lost 30 percent' }];
+  const numWords = { L01: [W('It', 1, 1.2), W('lost', 1.2, 1.6), W('thirty', 1.6, 2.0), W('percent', 2.0, 2.5)] };
+  const numCaps = asArray(lib.compileCaptions(numFilm, numWords));
+  assert.deepEqual(lib.captionTimingErrors(numCaps, numWords), []);
+});
+
+test('探针：短分句停留例外（延至下一条 t0 前 + dwellException 留痕）', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球|{升起}', en: 'Moon rises' },
+    { id: 'c2', clause: { line: 'L01', startWord: 2, endWord: 4 }, zh: '它始终|{藏着}', en: 'It stays hidden' },
+  ];
+  const words = { L01: [W('Moon', 2.0, 2.3), W('rises', 2.3, 2.6), W('It', 4.0, 4.2), W('stays', 4.2, 4.6), W('hidden', 4.6, 5.2)] };
+  const caps = asArray(lib.compileCaptions(film, words));
+  // c1 朗读 0.6s：t0=1.8，t1 本为 3.0（停留1.2）→ 延至 t0+1.8=3.6（下一条 t0=3.8 前）
+  approx(caps[0].t1, 3.6, '短分句 t1 延长');
+  assert.equal(caps[0].dwellException, true);
+  assert.deepEqual(lib.captionTimingErrors(caps, words), []);
+});
+
+test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复素材', { skip }, () => {
+  // 实拍占比 <0.5
+  const low = validFilm();
+  low.shots[1] = { id: 's2', a: 3, b: 6, type: 'ledger', source: 'NASA' };
+  expectInvalid(low, /实拍占比/, '实拍占比不足');
+  // custom 实拍底计入占比且不算示意图
+  const customFootage = validFilm();
+  customFootage.shots[1] = { id: 's2', a: 3, b: 6, type: 'custom', credit: 'NASA · 公共领域',
+    params: { footage: true, bgFrames: 'assets/luna', kind: 'solarWind' } };
+  assert.equal(lib.validateFilm(customFootage).ok, true, errText(lib.validateFilm(customFootage)));
+  // 示意图连续含 custom >12s（dur 拉长、实拍补足占比也拦）
+  const diagram = validFilm();
+  diagram.meta.dur = 30;
+  diagram.shots = [
+    { id: 's1', a: 0, b: 6, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
+    { id: 's2', a: 6, b: 12, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
+    { id: 's3', a: 12, b: 15, type: 'footage', asset: 'assets/c', credit: 'NASA · 公共领域' },
+    { id: 's4', a: 15, b: 20, type: 'custom', params: { kind: 'solarWind' } },
+    { id: 's5', a: 20, b: 25, type: 'custom', params: { kind: 'magnetosphere' } },
+    { id: 's6', a: 25, b: 30, type: 'ledger', source: 'NASA' },
+  ];
+  expectInvalid(diagram, /示意图.*连续|连续.*12/, 'custom 示意图连续超限');
+  // credit/source 缺失
+  const noCredit = validFilm(); delete noCredit.shots[0].credit;
+  expectInvalid(noCredit, /credit/, '缺 credit');
+  const ccBy = validFilm(); ccBy.shots[0].credit = ''; ccBy.shots[0].source = '作者 · CC BY 4.0';
+  expectInvalid(ccBy, /CC BY.*credit|credit/, 'CC BY 无 credit');
+  const noSource = validFilm(); delete noSource.shots[3].source;
+  expectInvalid(noSource, /source/, '数据镜头缺 source');
+  // 素材重复 >3 处
+  const dup = validFilm();
+  dup.meta.dur = 24;
+  dup.shots = [0, 3, 6, 9].map((a, i) => ({
+    id: `s${i + 1}`, a, b: a + 3, type: 'footage', asset: 'assets/same',
+    credit: 'NASA · 公共领域', params: { srcRange: [i * 10, i * 10 + 3] },
+  })).concat([
+    { id: 's5', a: 12, b: 18, type: 'footage', asset: 'assets/other', credit: 'NASA · 公共领域' },
+    { id: 's6', a: 18, b: 24, type: 'ledger', source: 'NASA' },
+  ]);
+  expectInvalid(dup, /使用 4 处/, '素材重复超 3 处');
+  // footage 复用同源时间段 / 未标源时间段
+  const sameSeg = validFilm();
+  sameSeg.shots[1].asset = 'assets/moon';
+  sameSeg.shots[0].params = { srcRange: [0, 3] };
+  sameSeg.shots[1].params = { srcRange: [2, 5] };
+  expectInvalid(sameSeg, /重叠的源时间段/, '复用同时间段');
+  const noSeg = validFilm();
+  noSeg.shots[1].asset = 'assets/moon';
+  expectInvalid(noSeg, /未标源时间段/, '复用未标时间段');
+});
+
+test('探针中等：空档/首末/单镜全类型/子镜 origin/切点网格/静态短停', { skip }, () => {
+  const gap = validFilm(); gap.shots[1].a = 3.5; gap.shots[1].b = 6;
+  expectInvalid(gap, /空档/, '镜头空档');
+  const head = validFilm(); head.shots[0].a = 0.5;
+  expectInvalid(head, /片头.*无画面/, '首镜无画面');
+  const tail = validFilm(); tail.shots[3].b = 11.5;
+  expectInvalid(tail, /片尾.*无画面/, '末镜无画面');
+  const titleLong = validFilm();
+  titleLong.meta.dur = 18;
+  titleLong.shots = [
+    { id: 's1', a: 0, b: 6, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
+    { id: 's2', a: 6, b: 12, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
+    { id: 's3', a: 12, b: 18, type: 'end' },
+    // end 恰好 6s 放行；再拉长到 7s 必须报错（全类型）
+  ];
+  assert.ok(!errText(lib.validateFilm(titleLong)).includes('单镜头上限'), '恰好 6s 应放行');
+  titleLong.meta.dur = 19; titleLong.shots[2].b = 19;
+  expectInvalid(titleLong, /单镜头上限/, 'end 超 6s');
+  // a/b 子镜同 origin 连续合计 >6
+  const sub = validFilm();
+  sub.meta.dur = 18;
+  sub.shots = [
+    { id: 'S01a', a: 0, b: 4, type: 'custom', params: { kind: 'solarWind' } },
+    { id: 'S01b', a: 4, b: 8, type: 'custom', params: { kind: 'solarWind' } },
+    { id: 's2', a: 8, b: 14, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
+    { id: 's3', a: 14, b: 18, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
+  ];
+  expectInvalid(sub, /同 origin/, '子镜合计超限');
+  // 切点不在 0.5 网格
+  const offGrid = validFilm(); offGrid.shots[0].b = 3.2; offGrid.shots[1].a = 3.2;
+  expectInvalid(offGrid, /切点网格/, '切点离格');
+  // 静态 photo >3s 无推镜
+  const still = validFilm(); delete still.shots[2].params; still.shots[2].b = 9.5; still.shots[3].a = 9.5; still.meta.dur = 12.5; still.shots[3].b = 12.5;
+  expectInvalid(still, /静态/, '静态短停超限');
+});
+
+test('探针中等：关键词恰好一个/en 必填/语块数/placeholder', { skip }, () => {
+  const noKw = validFilm(); noKw.captions[0].zh = '月球的另一面|从不朝向地球';
+  expectInvalid(noKw, /无关键词/, '0 关键词');
+  const textOnly = validFilm();
+  textOnly.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 4.3, zh: '月球的另一面|从不朝向地球', en: 'The far side never faces Earth.' };
+  assert.equal(lib.validateFilm(textOnly).ok, true, errText(lib.validateFilm(textOnly)));
+  const noEn = validFilm(); delete noEn.captions[0].en;
+  expectInvalid(noEn, /en 缺失/, 'en 缺失');
+  const oneChunk = validFilm(); oneChunk.captions[0].zh = '月球的另一面{从不朝向}地球';
+  expectInvalid(oneChunk, /语块/, '语块数 1');
+  const placeholder = validFilm(); placeholder.meta.voicePlaceholder = true;
+  expectInvalid(placeholder, /voicePlaceholder/, '占位配音');
+  const noStarts = validFilm(); delete noStarts.voice;
+  expectInvalid(noStarts, /voice\.starts/, 'starts 缺失');
+});
+
+test('探针：fit 保守系数（估算刚过下限、留余量后不过 → 拆句）', { skip }, () => {
+  const film = validFilm();
+  // 21 字：估算宽约 1914px，裸 fit≈0.88 过 0.82 下限；×1.08 保守系数后 fit≈0.81 不过
+  film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 },
+    zh: '太阳风把能量源源不断地送进|{磁层深处}等待释放', en: 'The solar wind keeps pouring in' }];
+  const r = lib.validateFilm(film);
+  assert.ok(r.errors.some(e => e.includes('c1') && e.includes('拆句')),
+    `保守估算应要求拆句：${JSON.stringify(r.errors)}`);
+});
+
+test('探针 S9：直接调 core/render/video.mjs 被校验钩子拦下', { skip }, async () => {
+  const { spawnSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cn-direct-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'index.html'), '<html></html>');
+    const film = validFilm();
+    film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 },
+      zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' }];
+    film.music.foley = [{ t: 1, type: 'whoosh' }];
+    fs.writeFileSync(path.join(dir, 'film.json'), JSON.stringify(film));
+    const videoMjs = path.join(here, '..', 'core', 'render', 'video.mjs');
+    const r = spawnSync('node', [videoMjs, dir, '--out', path.join(dir, 'out.mp4')],
+      { encoding: 'utf8', timeout: 30000 });
+    assert.notEqual(r.status, 0, '直调渲染层应非零退出');
+    assert.match(r.stderr + r.stdout, /未过字幕新闻校验|未编译/);
+    assert.ok(!fs.existsSync(path.join(dir, 'out.mp4')), '不应产出视频');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

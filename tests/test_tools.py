@@ -1,0 +1,537 @@
+"""tools/cn.py 离线测试（python -m unittest discover -s tests -p 'test_*.py'）。
+
+合法工程按 fail-closed 口径构造：clause 字幕 + lines.json（语速 1.12）+
+wav + words.json + voice-manifest.json 哈希绑定 + 实拍占比 50% + credit/source。
+绕过探针：无 words、无 clause、voicePlaceholder、--no-asr、lib 缺失、
+陈旧 words 遮蔽、wav 比 words 新、手改 words、starts 重叠、语速越界，
+每条都必须非零退出。
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import wave
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parent.parent
+CN = SKILL / "tools" / "cn.py"
+TIMEOUT = 60
+spec = importlib.util.spec_from_file_location("cn", CN)
+cn = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cn)
+
+
+def run_cn(*args, env=None):
+    e = dict(os.environ); e.update(env or {})
+    return subprocess.run([sys.executable, str(CN), *map(str, args)],
+                          capture_output=True, text=True, timeout=TIMEOUT, env=e)
+
+
+def valid_film():
+    return {
+        "version": 1,
+        "meta": {"titleZh": "月球背面", "titleEn": "The Far Side of the Moon",
+                 "bugZh": "月球", "bugEn": "MOON", "dur": 12, "fps": 30,
+                 "width": 1920, "height": 1080},
+        "shots": [
+            {"id": "s1", "a": 0, "b": 3, "type": "footage", "asset": "assets/moon",
+             "credit": "NASA · 公共领域"},
+            {"id": "s2", "a": 3, "b": 6, "type": "footage", "asset": "assets/luna",
+             "credit": "NASA · 公共领域"},
+            {"id": "s3", "a": 6, "b": 9, "type": "photo", "asset": "assets/luna3.jpg",
+             "credit": "NASA · 公共领域", "params": {"zoom": [1.0, 1.08]}},
+            {"id": "s4", "a": 9, "b": 12, "type": "ledger", "source": "NASA · 1959"},
+        ],
+        "captions": [
+            {"id": "c1", "clause": {"line": "L01", "startWord": 0, "endWord": 4},
+             "zh": "月球的另一面|{从不朝向}地球", "en": "The far side never faces Earth."},
+            {"id": "c2", "clause": {"line": "L02", "startWord": 0, "endWord": 6},
+             "zh": "一九五九年|{月球三号}绕到背后", "en": "In 1959, Luna 3 swung behind it."},
+            {"id": "c3", "clause": {"line": "L03", "startWord": 0, "endWord": 5},
+             "zh": "人类第一次|看见{背面}", "en": "Humans saw the far side first."},
+        ],
+        "music": {"bpm": 120, "instruments": ["marimba"],
+                  "foley": [{"t": 0.5, "type": "rattle"}], "thin": [[9, 10.5]]},
+        "voice": {"starts": {"L01": 0.5, "L02": 5.5, "L03": 9.7}},
+    }
+
+
+LINES = [
+    {"id": "L01", "voice": "bm_george", "speed": 1.12, "text": "The far side never faces Earth."},
+    {"id": "L02", "voice": "bm_george", "speed": 1.12, "text": "In nineteen fifty-nine, Luna three swung behind it."},
+    {"id": "L03", "voice": "bm_george", "speed": 1.12, "text": "Humans saw the far side first."},
+]
+WORDS = {
+    "L01": [["The", 0.0, 0.7], ["far", 0.7, 1.4], ["side", 1.4, 2.1], ["never", 2.1, 2.8], ["faces", 2.8, 3.5]],
+    # en 的 Earth 在 L01 句尾由 c1 锚到 faces 为止会缺词——见下方修正：L01 实际 6 词
+    "L02": [["In", 0.0, 0.5], ["1959", 0.5, 1.0], ["Luna", 1.0, 1.5], ["3", 1.5, 2.0],
+            ["swung", 2.0, 2.5], ["behind", 2.5, 3.0], ["it", 3.0, 3.5]],
+    "L03": [["Humans", 0.0, 0.3], ["saw", 0.3, 0.6], ["the", 0.6, 0.9],
+            ["far", 0.9, 1.2], ["side", 1.2, 1.5], ["first", 1.5, 1.8]],
+}
+WORDS["L01"] = [["The", 0.0, 0.6], ["far", 0.6, 1.2], ["side", 1.2, 1.8],
+                ["never", 1.8, 2.4], ["faces", 2.4, 3.0], ["Earth", 3.0, 3.5]]
+WAV_DURS = {"L01": 3.6, "L02": 3.6, "L03": 2.0}
+
+
+def write_wav(path, dur, freq=220):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sr = 24000
+    frames = b"".join(struct.pack("<h", int(8000 * ((i * freq // sr) % 2 * 2 - 1)))
+                       for i in range(int(dur * sr)))
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes(frames)
+
+
+def write_manifest(root):
+    vo = root / "audio/vo"
+    manifest = {
+        "version": 1,
+        "linesSha256": hashlib.sha256((root / "audio/lines.json").read_bytes()).hexdigest(),
+        "wordsSha256": hashlib.sha256((vo / "words.json").read_bytes()).hexdigest(),
+        "wavs": {lid: {"sha256": hashlib.sha256((vo / f"{lid}.wav").read_bytes()).hexdigest()}
+                 for lid in WAV_DURS},
+    }
+    (vo / "voice-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def write_project(root: Path, film=None) -> Path:
+    film = film if film is not None else valid_film()
+    # c1 锚 L01 全部 6 词
+    if film["captions"] and film["captions"][0].get("clause"):
+        film["captions"][0]["clause"]["endWord"] = 5
+    (root / "audio/vo").mkdir(parents=True, exist_ok=True)
+    (root / "assets").mkdir(parents=True, exist_ok=True)
+    for prefix in ("moon", "luna"):
+        for i in range(1, 91):  # 3s × 30fps 帧序列
+            (root / f"assets/{prefix}_{i:03d}.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+    (root / "assets/luna3.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+    (root / "film.json").write_text(json.dumps(film, ensure_ascii=False), encoding="utf-8")
+    (root / "audio/lines.json").write_text(json.dumps(LINES, ensure_ascii=False), encoding="utf-8")
+    for lid, dur in WAV_DURS.items():
+        write_wav(root / f"audio/vo/{lid}.wav", dur)
+    (root / "audio/vo/words.json").write_text(json.dumps(WORDS), encoding="utf-8")
+    write_manifest(root)
+    (root / "index.html").write_text("<html></html>", encoding="utf-8")
+    (root / "main.js").write_text("window.READY=true;", encoding="utf-8")
+    return root
+
+
+class TestCnExists(unittest.TestCase):
+    def test_cn_py_exists(self):
+        self.assertTrue(CN.is_file(), "tools/cn.py 不存在")
+
+
+@unittest.skipUnless(CN.is_file(), "tools/cn.py 尚未就绪")
+class TestCnCli(unittest.TestCase):
+    def test_help_lists_subcommands(self):
+        r = run_cn("--help")
+        out = r.stdout + r.stderr
+        for cmd in ("new", "validate", "check", "render", "cover", "srt"):
+            self.assertIn(cmd, out)
+
+    def test_unknown_subcommand_fails(self):
+        self.assertNotEqual(run_cn("frobnicate").returncode, 0)
+
+    def test_new_creates_project(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "demo-film"
+            r = run_cn("new", proj)
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual((film["meta"]["width"], film["meta"]["height"], film["meta"]["fps"]),
+                             (1920, 1080, 30))
+
+    def test_template_with_voice_artifacts_validates(self):
+        """模板原样 + 合法配音产物（wav/words/manifest）+ 占位帧文件，validate 必须通过。
+
+        回归：模板 S01 params.en 曾与首条字幕 C01 同屏重叠，过不了自家校验。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "film"
+            shutil.copytree(SKILL / "template", proj,
+                            ignore=shutil.ignore_patterns("__pycache__", "out"))
+            film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            lines = json.loads((proj / "audio/lines.json").read_text(encoding="utf-8"))
+            words, wavs = {}, {}
+            for line in lines:
+                toks = line["text"].replace(":", " ").replace(".", " ").split()
+                words[line["id"]] = [[t, round(i * 0.25, 2), round(i * 0.25 + 0.3, 2)]
+                                     for i, t in enumerate(toks)]
+                dur = len(toks) * 0.25 + 0.2
+                write_wav(proj / f"audio/vo/{line['id']}.wav", dur)
+                wavs[line["id"]] = {"sha256": hashlib.sha256(
+                    (proj / f"audio/vo/{line['id']}.wav").read_bytes()).hexdigest()}
+            (proj / "audio/vo/words.json").write_text(json.dumps(words), encoding="utf-8")
+            manifest = {"version": 1,
+                        "linesSha256": hashlib.sha256(
+                            (proj / "audio/lines.json").read_bytes()).hexdigest(),
+                        "wordsSha256": hashlib.sha256(
+                            (proj / "audio/vo/words.json").read_bytes()).hexdigest(),
+                        "wavs": wavs}
+            (proj / "audio/vo/voice-manifest.json").write_text(
+                json.dumps(manifest), encoding="utf-8")
+            for shot in film["shots"]:
+                pattern = (shot.get("params") or {}).get("pattern")
+                count = (shot.get("params") or {}).get("frames") or 0
+                if pattern and count:
+                    for i in range(1, count + 1):
+                        f = proj / pattern.replace("{i:03d}", f"{i:03d}")
+                        f.parent.mkdir(parents=True, exist_ok=True)
+                        f.write_bytes(b"\xff\xd8\xff\xd9")
+            r = run_cn("validate", proj)
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            compiled = json.loads((proj / "film.compiled.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(compiled["captions"]), len(film["captions"]))
+
+    def test_validate_valid_project_compiles(self):
+        """合法工程（clause+words+manifest）validate 通过并产 film.compiled.json。"""
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            r = run_cn("validate", proj)
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            compiled = json.loads((proj / "film.compiled.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(compiled["captions"]), 3)
+            for cap in compiled["captions"]:
+                self.assertIn("t0", cap); self.assertIn("t1", cap); self.assertIn("clause", cap)
+            self.assertAlmostEqual(compiled["captions"][0]["t0"], 0.3, places=2)
+
+    def test_srt_from_compiled_count_matches(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            r = run_cn("srt", proj)
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            srt = (proj / "out/subtitles.srt").read_text(encoding="utf-8")
+            self.assertEqual(srt.count("-->"), 3)
+
+    def test_validate_invalid_project_fails(self):
+        film = valid_film()
+        film["shots"][1]["a"] = 2.5
+        film["captions"][0]["zh"] = "{月球}的另一面|{从不朝向}地球"
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td), film)
+            r = run_cn("validate", proj)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertTrue((r.stdout + r.stderr).strip())
+            self.assertFalse((proj / "film.compiled.json").exists(),
+                             "校验失败不许留陈旧 compiled")
+
+    def test_validate_missing_project_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertNotEqual(run_cn("validate", Path(td) / "nope").returncode, 0)
+
+
+class TestBypassProbes(unittest.TestCase):
+    """审计 S1–S7/S9 绕过探针：每条都必须失败。"""
+
+    def _validate(self, td, mutate=None, film=None):
+        proj = write_project(Path(td), film)
+        if mutate:
+            mutate(proj)
+        return run_cn("validate", proj), proj
+
+    def test_no_words_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, lambda p: (p / "audio/vo/words.json").unlink())
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("words", r.stdout + r.stderr)
+
+    def test_clause_only_no_words_no_silent_drop(self):
+        # clause-only + 删 words：validate/srt/storyboard 全失败，不产空 srt
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            (proj / "audio/vo/words.json").unlink()
+            for cmd in ("validate", "srt", "storyboard", "render", "sample", "cover"):
+                r = run_cn(cmd, proj)
+                self.assertNotEqual(r.returncode, 0, cmd)
+            self.assertFalse((proj / "out/subtitles.srt").exists())
+
+    def test_no_clause_handwritten_fails(self):
+        film = valid_film()
+        film["captions"][0] = {"id": "c1", "t0": 0.3, "t1": 4.4,
+                               "zh": "月球的另一面|{从不朝向}地球",
+                               "en": "The far side never faces Earth."}
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, film=film)
+            self.assertNotEqual(r.returncode, 0)
+
+    def test_handwritten_mismatch_fails(self):
+        film = valid_film()
+        film["captions"][0]["t0"] = 2.0  # 与编译 0.3 差 >0.15
+        film["captions"][0]["t1"] = 4.4
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, film=film)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("手写", r.stdout + r.stderr)
+
+    def test_voice_placeholder_fails_everywhere(self):
+        film = valid_film(); film["meta"]["voicePlaceholder"] = True
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td), film)
+            for cmd in ("validate", "render", "sample", "storyboard", "all", "cover", "srt"):
+                self.assertNotEqual(run_cn(cmd, proj).returncode, 0, cmd)
+
+    def test_no_asr_flag_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            r = run_cn("voice", proj, "--no-asr")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("no-asr", r.stdout + r.stderr)
+
+    def test_lib_missing_hard_fails_no_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            fake_skill = Path(td) / "fake-skill"
+            (fake_skill / "tools").mkdir(parents=True)
+            r = run_cn("validate", proj, env={"CN_SKILL": str(fake_skill)})
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("timeline.mjs", r.stdout + r.stderr)
+
+    def test_stale_legacy_words_not_shadowing(self):
+        def mutate(p):
+            (p / "audio/words.json").write_text(json.dumps({"L01": []}), encoding="utf-8")
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, mutate)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("不一致", r.stdout + r.stderr)
+
+    def test_wav_newer_than_words_fails(self):
+        def mutate(p):
+            future = time.time() + 100
+            os.utime(p / "audio/vo/L01.wav", (future, future))
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, mutate)
+            self.assertNotEqual(r.returncode, 0)
+
+    def test_hand_edited_words_fails_manifest(self):
+        def mutate(p):
+            words = json.loads((p / "audio/vo/words.json").read_text())
+            words["L01"][0][1] = 0.1
+            (p / "audio/vo/words.json").write_text(json.dumps(words), encoding="utf-8")
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, mutate)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("哈希", r.stdout + r.stderr)
+
+    def test_missing_manifest_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, lambda p: (p / "audio/vo/voice-manifest.json").unlink())
+            self.assertNotEqual(r.returncode, 0)
+
+    def test_starts_overlap_fails(self):
+        film = valid_film(); film["voice"]["starts"]["L02"] = 2.0  # 与 L01 口播重叠
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, film=film)
+            self.assertNotEqual(r.returncode, 0)
+
+    def test_speed_out_of_range_fails(self):
+        def mutate(p):
+            lines = json.loads((p / "audio/lines.json").read_text())
+            lines[0]["speed"] = 0.92
+            (p / "audio/lines.json").write_text(json.dumps(lines), encoding="utf-8")
+            write_manifest(p)  # 哈希更新后仍须被语速硬校验拦下
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, mutate)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("语速", r.stdout + r.stderr)
+
+    def test_params_asset_missing_fails(self):
+        film = valid_film()
+        film["shots"][2]["params"]["bgAsset"] = "assets/no-such-bg.jpg"
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, film=film)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("bgAsset", r.stdout + r.stderr)
+
+    def test_uncovered_voice_words_fail(self):
+        film = valid_film()
+        film["captions"] = film["captions"][:1]  # L02/L03 口播无字幕
+        with tempfile.TemporaryDirectory() as td:
+            r, _ = self._validate(td, film=film)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("覆盖", r.stdout + r.stderr)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+class TestCheckAndCover(unittest.TestCase):
+    def _make_mp4(self, path, dur=12, silent=True, black=False):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        color = "black" if black else "0x334455"
+        audio = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"] if silent else \
+            ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
+                        "-f", "lavfi", "-i", f"color=c={color}:s=320x180:r=30:d={dur}",
+                        *audio, "-t", str(dur), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-shortest", str(path)],
+                       check=True, capture_output=True, timeout=120)
+
+    def test_check_issues_nonzero(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            self._make_mp4(proj / "out/film.mp4", silent=True, black=True)
+            r = run_cn("check", proj)
+            self.assertNotEqual(r.returncode, 0, "黑帧+静默 check 必须非零")
+            report = json.loads((proj / "out/check-report.json").read_text(encoding="utf-8"))
+            self.assertFalse(report["ok"])
+            self.assertTrue(report["issues"])
+
+    def test_check_no_film_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            r = run_cn("check", proj)
+            self.assertNotEqual(r.returncode, 0)
+
+    def test_check_selects_by_version_and_meta_dur_not_mtime(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            self._make_mp4(proj / "out/film.mp4", dur=12)
+            self._make_mp4(proj / "out/film-v2.mp4", dur=5)   # 版本高但时长不符 meta
+            future = time.time() + 1000
+            os.utime(proj / "out/film-v2.mp4", (future, future))  # mtime 最新也不选它
+            film = cn.load_film(proj)
+            picked = cn.select_check_file(proj, film)
+            self.assertEqual(picked.name, "film.mp4")
+            # 指定文件就用指定文件
+            picked2 = cn.select_check_file(proj, film, file="out/film-v2.mp4")
+            self.assertEqual(picked2.name, "film-v2.mp4")
+
+    def test_cover_overlay_from_frame(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            frame = proj / "frame.jpg"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "color=c=0x223344:s=1920x1080", "-frames:v", "1", str(frame)],
+                           check=True, capture_output=True, timeout=60)
+            dest = cn.make_cover(frame, valid_film(), proj / "out/poster.jpg")
+            self.assertTrue(dest.exists() and dest.stat().st_size > 0)
+
+    def test_fingerprint_changes_with_frame_font_timeline(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            film = valid_film()
+            fp1 = cn.fingerprint(proj, film, 0, 3)
+            (proj / "assets/moon_001.jpg").write_bytes(b"\xff\xd8\xff\xd9" * 10)
+            fp2 = cn.fingerprint(proj, film, 0, 3)
+            self.assertNotEqual(fp1, fp2, "换帧须换指纹")
+            (proj / "fonts").mkdir(exist_ok=True)
+            (proj / "fonts/sc900.woff2").write_bytes(b"font-a")
+            fp3 = cn.fingerprint(proj, film, 0, 3)
+            self.assertNotEqual(fp2, fp3, "加字体须换指纹")
+            (proj / "fonts/sc900.woff2").write_bytes(b"font-b")
+            self.assertNotEqual(fp3, cn.fingerprint(proj, film, 0, 3), "换字体须换指纹")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestGatesAndMux(unittest.TestCase):
+    def test_render_storyboard_cover_require_fonts(self):
+        """validate 通过但无字体产物：render/sample/storyboard/cover 在渲染前被拦。"""
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            for cmd in ("render", "sample", "storyboard", "cover"):
+                r = run_cn(cmd, proj)
+                self.assertNotEqual(r.returncode, 0, cmd)
+                self.assertIn("字体", r.stdout + r.stderr, cmd)
+
+    def test_empty_captions_storyboard_fails(self):
+        film = valid_film(); film["captions"] = []
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td), film)
+            self.assertNotEqual(run_cn("storyboard", proj).returncode, 0)
+            self.assertNotEqual(run_cn("validate", proj).returncode, 0)
+
+    def test_lib_broken_hard_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            fake = Path(td) / "fake-skill"
+            (fake / "lib").mkdir(parents=True)
+            (fake / "lib/timeline.mjs").write_text("this is not js {{{", encoding="utf-8")
+            r = run_cn("validate", proj, env={"CN_SKILL": str(fake)})
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("不回退", r.stdout + r.stderr)
+
+    def test_all_propagates_check_failure(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            with mock.patch.object(cn, "cmd_fonts"), \
+                 mock.patch.object(cn, "cmd_voice"), \
+                 mock.patch.object(cn, "cmd_validate"), \
+                 mock.patch.object(cn, "cmd_storyboard"), \
+                 mock.patch.object(cn, "cmd_render", return_value=proj / "out/film.mp4"), \
+                 mock.patch.object(cn, "cmd_check",
+                                   side_effect=cn.StepError("check", "自检未通过")):
+                with self.assertRaises(cn.StepError):
+                    cn.cmd_all(proj)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_silent_mix_no_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            (proj / "audio/mix.py").write_text(
+                "import wave\n"
+                "w=wave.open('out/mix.wav','wb');w.setnchannels(2);w.setsampwidth(2);"
+                "w.setframerate(48000);w.writeframes(b'\\x00\\x00'*48000*2);w.close()\n",
+                encoding="utf-8")
+            (proj / "out").mkdir(exist_ok=True)
+            video = proj / "out/video.mp4"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "color=c=0x334455:s=320x180:r=30:d=2",
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)],
+                           check=True, capture_output=True, timeout=60)
+            final = proj / "out/film.mp4"
+            with self.assertRaises(cn.StepError) as ctx:
+                cn.mix_and_mux(proj, valid_film(), video, final, "render")
+            self.assertIn("静默", str(ctx.exception))
+            self.assertFalse(final.exists(), "静默音频不出片")
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_mux_loudness_over_target_nonzero_and_removed(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            (proj / "out").mkdir(exist_ok=True)
+            (proj / "audio/mix.py").write_text("# dummy\n", encoding="utf-8")
+            # 混音本身有声（过静默门），但 mux 产物响度远离 -14 → 删成片报错
+            write_wav(proj / "out/mix.wav", 2.0)
+            final = proj / "out/film.mp4"
+            def fake_run(cmd, step, **kw):
+                if "mix.py" in str(cmd[1] if len(cmd) > 1 else ""):
+                    return None
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                                "-i", "color=c=0x334455:s=320x180:r=30:d=2",
+                                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                                "-filter_complex", "[1:a]volume=0.001[a]",
+                                "-map", "0:v", "-map", "[a]", "-t", "2",
+                                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                                str(final)], check=True, capture_output=True, timeout=60)
+            with mock.patch.object(cn, "run", side_effect=fake_run):
+                with self.assertRaises(cn.StepError) as ctx:
+                    cn.mix_and_mux(proj, valid_film(), proj / "out/video.mp4", final, "render")
+            self.assertIn("响度超标", str(ctx.exception))
+            self.assertFalse(final.exists())
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_check_duration_mismatch_issue(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            out = proj / "out"; out.mkdir(exist_ok=True)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "color=c=0x334455:s=320x180:r=30:d=5",
+                            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                            "-t", "5", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                            "-c:a", "aac", "-shortest", str(out / "film.mp4")],
+                           check=True, capture_output=True, timeout=60)
+            r = run_cn("check", proj, "--file", "out/film.mp4")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("时长", r.stdout + r.stderr)

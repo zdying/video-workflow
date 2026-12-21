@@ -1,0 +1,22 @@
+# 公共资源（sh scripts/setup.sh resources 一次下载，不进仓库）
+node_modules/
+.venv/
+.release/
+assets/fonts/
+core/tts/kokoro-v1.0.onnx
+core/tts/voices-v1.0.bin
+core/audio/instruments/
+core/assets/
+# 渲染产物与缓存
+examples/*/out/
+examples/*/frames/
+examples/*/audio/vo/
+template/out/*
+!template/out/README.md
+**/out/.cache/
+**/__pycache__/
+*.pyc
+*.mp4
+*.wav
+*.mp3
+.DS_Store
