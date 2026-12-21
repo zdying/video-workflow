@@ -233,6 +233,14 @@ test('ledger 默认账本底：#151512 + 色义，无深蓝/条带/扫描', () =
   assert.ok(!stops.some(c => c.includes('rgba(255,194,26,0.16)')), '默认无扫描光带');
 });
 
+test('ledger 入场无速度线横闪（背景静止）', () => {
+  const { engine, calls } = engineFor([{ id: 's', a: 0, b: 5, type: 'ledger',
+    params: { titleZh: '账本', rows: [] } }]);
+  engine.render(0.02);
+  const styles = stylesOf(calls);
+  assert.ok(!styles.some(c => c.startsWith('rgba(255,194,26,')), '入场不应画金色速度线');
+});
+
 test('freeze：黄角框 + 时间码 chip 默认开，显式 false 才关', () => {
   const on = engineFor([{ id: 'f', a: 0, b: 4, type: 'freeze', asset: 'x.jpg',
     params: { freezeAt: .5, focus: [960, 440], box: [800, 500] } }]);
