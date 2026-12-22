@@ -13,7 +13,9 @@
   - 转折收薄（thin 段去鼓与律动、留低音与铺底），不断乐、不留只有环境声；
   - 拟音只跟图形动作（slam/rattle 数字滚轮/shutter 对焦+快门/stamp/marker/pop…）；
   - 不要 whoosh、不要叮声/铃音点缀（glockenspiel/vibraphone 等乐器亦禁）——出现即报错；
-  - 静默只用设计静默（music.silences）。
+  - 静默只用设计静默（music.silences）：真静默硬停——配乐在静默段门控为零
+    （含铺底/贝斯与混响尾巴，段界 8ms 淡入淡出防咔哒），只留配音与现场声；
+    拟音在门控后叠加，静默结束的落点拟音（如 K04 的 hit）不受影响。
 采样可选映射：pad→cellos、bass→electric_bass、pluck→marimba、
 kick/hat→drum_kit（kick_drum_left / hi_hat_closed），重音加 contrabass。
 """
@@ -264,6 +266,23 @@ def foley(b):
                 f = 320 + 500 * (i / n_); ph += 2 * math.pi * f / SR
                 x[i] = 0.35 * math.exp(-30 * i / SR) * math.sin(ph)
             put(b, x, t, 1.0)
+        elif typ == "counter":  # 数字滚轮（与 rattle 同口径：1800Hz tick 每 45ms）
+            tick = synth_tone(1800, 0.03, 0.012, (1,))
+            for i in range(len(tick)): tick[i] *= 0.5
+            tt = t
+            while tt < t + d:
+                put(b, tick, tt, 0.35); tt += 0.045
+        elif typ == "card":  # 卡片滑入纸声：短促摩擦噪声
+            x = noise(min(d, 0.22), 0.35)
+            for i in range(len(x)):
+                x[i] *= 0.5 * math.sin(math.pi * i / max(1, len(x) - 1))
+            put(b, x, t, 1.0)
+        elif typ in ("cut", "click"):  # 切点/键击：极短咔哒
+            put(b, noise(0.025, 0.9), t, 0.32)
+        elif typ == "focus":  # 对焦：两段短噪声（与快门前段同族，不用铃音）
+            put(b, noise(0.035, 0.6), t, 0.22); put(b, noise(0.035, 0.6), t + 0.09, 0.18)
+        elif typ in ("thump", "end"):  # 闷响/结尾落点
+            put(b, thump(0.22), t, 0.85); put(b, noise(0.05, 0.4), t, 0.25)
         else:
             sys.exit(f"mix.py: 未知拟音类型 {typ}@{t}（白名单外不进成片）")
 
@@ -293,6 +312,20 @@ def main():
         build_score(); render_events(E, music_b)
     else:
         render_synth(music_b)
+    # 真静默硬停（K04）：配乐在 music.silences 段门控为零（8ms 淡变防咔哒），
+    # 拟音随后叠加不受门控——静默结束落点的 hit 照常响
+    for a, bnd in SIL:
+        i0, i1 = int(float(a) * SR), min(N, int(float(bnd) * SR))
+        fade = int(0.008 * SR)
+        for c in (0, 1):
+            for i in range(max(0, i0 - fade), min(N, i1 + fade)):
+                if i < i0:
+                    g = (i0 - i) / fade
+                elif i >= i1:
+                    g = (i - i1 + 1) / fade
+                else:
+                    g = 0.0
+                music_b[c][i] *= min(1.0, g)
     foley(music_b)
     starts = (FILM.get("voice") or {}).get("starts") or {}
     lines_p = os.path.join(H, "lines.json")

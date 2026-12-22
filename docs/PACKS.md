@@ -50,9 +50,14 @@ Node 校验共用同一份。
 tokens/字幕/调色/转场/声音参数，不改动作代码。
 
 镜头引用：`params.effect="编号"`，参数仍写在该镜 `params` 内。
-通用效果镜头用 `type:"effect"` 加 `params.effect`（第一批：
-C02/C05/C08/C09/D02/D04/D07/D08/F05/F10/G02/G03/H04/I09）；
-A02 用 `type:"title"`、C04 用 `type:"barChart"` 在原镜头类型上增强。
+通用效果镜头用 `type:"effect"` 加 `params.effect`（第一批
+C02/C05/C08/C09/D02/D04/D07/D08/F05/F10/G02/G03/H04/I09，第二批
+A05/L02/C06/C07/C10/D06/E05/F04/H05/K04/K09/D03/G04/B06/I02，
+其中 D03/G04/B06 为客串）；A02 用 `type:"title"`、C04 用
+`type:"barChart"` 在原镜头类型上增强，J03 用入场镜
+`params.transition="bandWipe"` 双镜合成。K04 声明的静默窗口须同步
+写 `music.silences` 绝对段（校验对账，混音层硬停配乐）；K09 的
+拟音 cue 逐个声明落点与类型，类型走包拟音白名单。
 效果参数校验（缺失/非法 fail-closed，指出哪一镜与原因）在
 `lib/effects.mjs` 的 `validateEffectParams`，进 `validateFilm` 主路径；
 声音事件由同文件 `effectSoundEvents` 展开，类型均在包白名单内

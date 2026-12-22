@@ -110,7 +110,7 @@ test('字幕规范参数锁定（规范版）', () => {
 
 test('转场固定集（集外抛错）', () => {
   assert.deepEqual([...TRANSITIONS],
-    ['hardCut', 'flash', 'cardSlide', 'splitOpen', 'gridRise', 'punchIn', 'mask']);
+    ['hardCut', 'flash', 'cardSlide', 'splitOpen', 'gridRise', 'punchIn', 'mask', 'bandWipe']);
   const { engine } = engineFor([{ id: 's', a: 0, b: 4, type: 'ledger',
     params: { rows: [], transition: 'dissolve' } }]);
   assert.throws(() => engine.render(1), /不在 caption-news 包转场集/);
