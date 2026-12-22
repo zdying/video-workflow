@@ -591,3 +591,15 @@ test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留�
   assert.equal(caps3[0].dwellException, true);
   assert.deepEqual(lib.captionTimingErrors(caps3, words3, { shots: film.shots }), []);
 });
+
+test('ASR 将小数拆分为独立 token（如 "25" 与 ".9"）时应与 "25.9" 对应', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '距离地球|{259亿公里}', en: '25.9 billion kilometers away.' },
+  ];
+  const words = {
+    L01: [W('25', 0.0, 0.24), W('.9', 0.24, 1.16), W('billion', 1.16, 1.72), W('kilometers', 1.72, 2.26), W('away.', 2.26, 2.86)],
+  };
+  const caps = asArray(lib.compileCaptions(film, words));
+  assert.deepEqual(lib.captionTimingErrors(caps, words, { shots: film.shots }), []);
+});
