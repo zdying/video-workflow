@@ -25,7 +25,7 @@
    "b": 3,
    "type": "hook",
    "asset": "frames/hook/f_001.jpg",
-   "credit": "代码绘制示意图 · 无第三方版权",
+   "credit": "示意图",
    "source": "示例数据 · 2026",
    "params": {
     "value": 30,
@@ -49,7 +49,7 @@
    "b": 6,
    "type": "footage",
    "asset": "frames/river/f",
-   "credit": "代码绘制示意图 · 无第三方版权",
+   "credit": "示意图",
    "source": "示例地点 · 2026",
    "params": {
     "frames": 90,
@@ -107,7 +107,7 @@
    "b": 12,
    "type": "footage",
    "asset": "frames/route/f",
-   "credit": "代码绘制示意图 · 无第三方版权",
+   "credit": "示意图",
    "source": "示例路线 · 2026",
    "params": {
     "frames": 105,
@@ -155,7 +155,7 @@
    "b": 16.5,
    "type": "footage",
    "asset": "frames/verdict/f",
-   "credit": "代码绘制示意图 · 无第三方版权",
+   "credit": "示意图",
    "source": "示例地点 · 2026",
    "params": {
     "frames": 75,

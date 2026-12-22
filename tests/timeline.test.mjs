@@ -435,6 +435,10 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   expectInvalid(noCredit, /credit/, '缺 credit');
   const ccBy = validFilm(); ccBy.shots[0].credit = ''; ccBy.shots[0].source = '作者 · CC BY 4.0';
   expectInvalid(ccBy, /CC BY.*credit|credit/, 'CC BY 无 credit');
+  const junkCredit = validFilm(); junkCredit.shots[0].credit = '示意图 · 本片绘制';
+  expectInvalid(junkCredit, /无信息量/, '署名无信息量表述');
+  const dupSource = validFilm(); dupSource.shots[3].credit = dupSource.shots[3].source;
+  expectInvalid(dupSource, /重复同一来源/, 'source 与 credit 重复');
   const noSource = validFilm(); delete noSource.shots[3].source;
   expectInvalid(noSource, /source/, '数据镜头缺 source');
   // 素材重复 >3 处
