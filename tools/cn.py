@@ -63,7 +63,12 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML,
 ASSET_KEYS = {"asset", "frames", "bgAsset", "bgFrames", "sunAsset", "earthAsset",
               "image", "photo", "src", "still", "poster"}
 COMPILED_NAME = "film.compiled.json"
-# 配音句间停顿规范：可听句间间隔 ≤0.5s 加 0.15s，>0.5s 不加（voice --pause-* 可调）。
+# 配音句间停顿规范：可听间隔补足到目标值——普通句 0.45–0.65s、段落/转折/
+# 片尾结论句（beat）0.75–0.95s，区间内按行 id 确定性伪随机取值（各处不同、
+# 同工程重跑一致）；已有更长间隔保留不压缩。旧参数 --pause-threshold/--pause-add
+# 或 film.voice.pause 显式给出时走旧规则（≤threshold 加 add）兼容。
+PAUSE_NORMAL_S = (0.45, 0.65)
+PAUSE_BEAT_S = (0.75, 0.95)
 PAUSE_THRESHOLD_S = 0.5
 PAUSE_ADD_S = 0.15
 # 逐帧纯黑判定（signalstats 亮度 0–255，有限范围黑=16、全范围黑=0）：
@@ -241,6 +246,9 @@ def load_lines(proj, step="voice"):
         if l["id"] in seen:
             raise StepError(step, f"lines.json id 重复: {l['id']}")
         seen.add(l["id"])
+        if l.get("pauseBefore") not in (None, "beat", "normal"):
+            raise StepError(step, f"配音行 {l['id']} pauseBefore={l.get('pauseBefore')!r} 非法"
+                            "（只许 'beat' 段落/转折长停顿或 'normal' 普通停顿）")
         sp = l.get("speed")
         if not isinstance(sp, (int, float)) or not (1.1 <= sp <= 1.17):
             raise StepError(step, f"配音行 {l['id']} 语速 speed={sp} 不在规范 1.1–1.17（lines.json 须显式写 speed）")
@@ -776,38 +784,76 @@ def normalize_words_file(words_p):
     return changed
 
 
+def pause_target_s(line_id, beat=False):
+    """句间停顿目标间隔：区间内按行 id 哈希确定性伪随机取值（同工程重跑
+    一致、各处不同，不用真随机）。普通句 0.45–0.65s，beat 句 0.75–0.95s。"""
+    lo, hi = PAUSE_BEAT_S if beat else PAUSE_NORMAL_S
+    u = int(hashlib.sha256(f"{line_id}|{'beat' if beat else 'normal'}".encode())
+            .hexdigest()[:8], 16) / 0xFFFFFFFF
+    return round(lo + (hi - lo) * u, 3)
+
+
 def apply_sentence_pauses(starts, bounds, line_ids,
-                          threshold=PAUSE_THRESHOLD_S, add=PAUSE_ADD_S):
+                          threshold=None, add=None, beat_ids=None):
     """句间停顿规则（纯函数）：相邻配音行可听间隔（上一行末词结束 →
-    下一行首词开口，含 starts）≤threshold 时，该行及其后所有行整体后移 add；
-    >threshold 不加。整段连贯朗读不变，只平移 starts，词级时码随 starts
-    同步平移、字幕编译自动跟随。返回 (新 starts, adjustments 列表)。"""
-    if not isinstance(threshold, (int, float)) or threshold < 0:
-        raise StepError("voice", f"停顿阈值 pause threshold={threshold} 非法（须为 ≥0 秒数）")
-    if not isinstance(add, (int, float)) or add < 0:
-        raise StepError("voice", f"停顿增量 pause add={add} 非法（须为 ≥0 秒数）")
-    new_starts, adjustments, shift = {}, [], 0.0
+    下一行首词开口，含 starts）补足到该行目标间隔，只后移 starts；
+    已有间隔 ≥ 目标（含超过区间上限）保留不动、不压缩。beat_ids 中的行
+    用 beat 档目标。显式传 threshold/add 时走旧规则（间隔 ≤threshold
+    加固定 add）兼容。返回 (新 starts, adjustments, gaps)：adjustments
+    只含实际后移处，gaps 含每处目标间隔与实际补量。"""
+    legacy = threshold is not None or add is not None
+    if legacy:
+        threshold = PAUSE_THRESHOLD_S if threshold is None else threshold
+        add = PAUSE_ADD_S if add is None else add
+        if not isinstance(threshold, (int, float)) or threshold < 0:
+            raise StepError("voice", f"停顿阈值 pause threshold={threshold} 非法（须为 ≥0 秒数）")
+        if not isinstance(add, (int, float)) or add < 0:
+            raise StepError("voice", f"停顿增量 pause add={add} 非法（须为 ≥0 秒数）")
+    beat_ids = set(beat_ids or ())
+    used_targets = set()
+    new_starts, adjustments, gaps, shift = {}, [], [], 0.0
     prev_id = prev_end = None
     for lid in line_ids:
         first, last = bounds[lid]
         if prev_id is not None:
             gap = (starts[lid] + shift + first) - prev_end
-            if gap <= threshold + 1e-9:  # 恰等于阈值也加
-                shift = round(shift + add, 6)
-                adjustments.append({"after": prev_id, "before": lid,
-                                    "gap_s": round(gap, 3), "added_s": add})
+            if legacy:
+                target, added = None, (add if gap <= threshold + 1e-9 else 0.0)
+                kind = "legacy"
+            else:
+                kind = "beat" if lid in beat_ids else "normal"
+                target = pause_target_s(lid, beat=lid in beat_ids)
+                lo, hi = PAUSE_BEAT_S if lid in beat_ids else PAUSE_NORMAL_S
+                while target in used_targets:  # 撞值确定性微调，保证每处不同
+                    target = round(lo + (target - lo + 0.011) % (hi - lo), 3)
+                used_targets.add(target)
+                added = round(target - gap, 6) if gap < target - 1e-9 else 0.0
+            if added > 0:
+                shift = round(shift + added, 6)
+                adjustments.append({"after": prev_id, "before": lid, "kind": kind,
+                                    "target_s": target, "gap_s": round(gap, 3),
+                                    "added_s": round(added, 3),
+                                    "result_gap_s": round(gap + added, 3)})
+            gaps.append({"after": prev_id, "before": lid, "kind": kind,
+                         "target_s": target, "gap_s": round(gap, 3),
+                         "added_s": round(added, 3),
+                         "result_gap_s": round(gap + added, 3)})
         new_starts[lid] = round(starts[lid] + shift, 3)
         prev_id, prev_end = lid, new_starts[lid] + last
-    return new_starts, adjustments
+    return new_starts, adjustments, gaps
 
 
 def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None):
     """按停顿规则平移 film.voice.starts 并写回 film.json（幂等）。
 
-    参数来源：CLI --pause-threshold/--pause-add > film.voice.pause{threshold,add}
-    > 规范默认 0.5/0.15。应用记录写 voice.pauseApplied（含 baseStarts）：
-    starts 未被手改时重跑不重复叠加；参数变化时从 baseStarts 重算；
-    starts 被手改则以手改值为新基准。平移后超出片长报错且不写回。"""
+    默认新规则：普通句间隔补足到 0.45–0.65s、beat 句 0.75–0.95s（区间内
+    按行 id 确定性取值）。beat 句 = lines.json 标 pauseBefore:'beat' 的行
+    （段落转换/转折句）加片尾最后一行（结论句，标 pauseBefore:'normal'
+    可取消）。旧参数兼容：CLI --pause-threshold/--pause-add 或
+    film.voice.pause{threshold,add} 显式给出时走旧规则，删掉即迁移新规则。
+    应用记录写 voice.pauseApplied（含 baseStarts 与每处 gaps）：starts 未被
+    手改时重跑不重复叠加；规则/参数变化时从 baseStarts 重算；starts 被
+    手改则以手改值为新基准。平移后超出片长报错且不写回。"""
     film_p = proj / "film.json"
     if not film_p.exists():
         log("voice", "无 film.json，跳过句间停顿平移（starts 就绪后重跑 voice 生效）")
@@ -823,9 +869,20 @@ def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None)
     declared = voice.get("pause") or {}
     if not isinstance(declared, dict):
         raise StepError("voice", "film.voice.pause 须为 {threshold,add} 对象")
-    threshold = pause_threshold if pause_threshold is not None \
-        else declared.get("threshold", PAUSE_THRESHOLD_S)
-    add = pause_add if pause_add is not None else declared.get("add", PAUSE_ADD_S)
+    legacy = pause_threshold is not None or pause_add is not None or bool(declared)
+    threshold = add = None
+    if legacy:
+        threshold = pause_threshold if pause_threshold is not None \
+            else declared.get("threshold", PAUSE_THRESHOLD_S)
+        add = pause_add if pause_add is not None else declared.get("add", PAUSE_ADD_S)
+    beat_ids = []
+    for i, l in enumerate(lines):
+        pb = l.get("pauseBefore")
+        if pb not in (None, "beat", "normal"):
+            raise StepError("voice", f"配音行 {l['id']} pauseBefore={pb!r} 非法"
+                            "（只许 'beat' 或 'normal'）")
+        if pb == "beat" or (i == len(lines) - 1 and i > 0 and pb != "normal"):
+            beat_ids.append(l["id"])
     bounds = {}
     for lid in line_ids:
         ws = words.get(lid) or []
@@ -833,30 +890,40 @@ def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None)
             bounds[lid] = (float(ws[0][1]), float(ws[-1][2]))
         else:
             bounds[lid] = (0.0, wav_duration(proj / f"audio/vo/{lid}.wav") or 0.0)
+    mode = "legacy" if legacy else "range"
     applied = voice.get("pauseApplied") or {}
-    if applied.get("starts") == starts and applied.get("threshold") == threshold \
-            and applied.get("add") == add:
-        log("voice", f"句间停顿已应用（≤{threshold}s 加 {add}s），starts 未变，不重复叠加")
+    if applied.get("starts") == starts and applied.get("mode") == mode \
+            and applied.get("threshold") == threshold and applied.get("add") == add \
+            and applied.get("beatIds") == beat_ids:
+        log("voice", "句间停顿已应用，starts 未变，不重复叠加")
         return applied
     base = applied.get("baseStarts") if applied.get("starts") == starts else starts
     if not isinstance(base, dict) or set(base) != set(line_ids):
         base = starts
-    new_starts, adjustments = apply_sentence_pauses(base, bounds, line_ids, threshold, add)
+    new_starts, adjustments, gaps = apply_sentence_pauses(
+        base, bounds, line_ids, threshold, add, beat_ids=beat_ids)
     dur = (film.get("meta") or {}).get("dur")
     if isinstance(dur, (int, float)):
         for lid in line_ids:
             end = new_starts[lid] + (wav_duration(proj / f"audio/vo/{lid}.wav") or 0)
             if end > dur + 0.05:
                 raise StepError("voice", f"句间停顿平移后配音行 {lid} 结束 {end:.2f}s 超出片长 {dur}s，"
-                                "未写回 starts：调片长/starts 或 --pause-add 后重跑")
+                                "未写回 starts：调片长/starts 后重跑（片长按自然配音走，不删停顿凑时长）")
     voice["starts"] = new_starts
-    voice["pauseApplied"] = {"threshold": threshold, "add": add,
+    voice["pauseApplied"] = {"mode": mode, "threshold": threshold, "add": add,
+                             "normalRange": list(PAUSE_NORMAL_S),
+                             "beatRange": list(PAUSE_BEAT_S), "beatIds": beat_ids,
                              "baseStarts": base, "starts": new_starts,
-                             "adjustments": adjustments}
+                             "adjustments": adjustments, "gaps": gaps}
     film["voice"] = voice
     atomic_write_json(film_p, film)
-    log("voice", f"句间停顿：间隔 ≤{threshold}s 加 {add}s，共 {len(adjustments)} 处"
-                 f"（{adjustments or '无'}），starts 已平移写回 film.json")
+    if legacy:
+        log("voice", f"句间停顿（旧规则）：间隔 ≤{threshold}s 加 {add}s，共 {len(adjustments)} 处，"
+                     "starts 已平移写回 film.json")
+    else:
+        log("voice", f"句间停顿：普通句补足 0.45–0.65s、beat 句 0.75–0.95s"
+                     f"（beat 行 {beat_ids or '无'}），共后移 {len(adjustments)} 处，"
+                     "starts 已平移写回 film.json")
     return voice["pauseApplied"]
 
 
@@ -2207,9 +2274,9 @@ def main(argv=None):
             p.add_argument("--no-asr", action="store_true",
                            help="已禁用：无 ASR 词级时码不许校验/渲染（传了直接报错）")
             p.add_argument("--pause-threshold", type=float, default=None,
-                           help="句间停顿阈值秒（默认规范 0.5，或 film.voice.pause.threshold）")
+                           help="旧规则句间停顿阈值秒（显式传才走旧规则；默认新规则见 steps/02-配音.md）")
             p.add_argument("--pause-add", type=float, default=None,
-                           help="句间停顿增量秒（默认规范 0.15，或 film.voice.pause.add）")
+                           help="旧规则句间停顿增量秒（显式传才走旧规则）")
         if name == "sample":
             p.add_argument("--dur", type=float, default=30.0)
             p.add_argument("--size", default="640x360", help="低清全片尺寸（360p，canvas 按此尺寸实际绘制）")

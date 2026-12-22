@@ -562,13 +562,36 @@ def make_video(path, vf, dur=1.0, audio=True):
 
 
 class TestBlackFlickerPauseTiming(unittest.TestCase):
-    def test_pause_boundary_exact_threshold_adds_over_does_not(self):
-        # 间隔恰 0.5s 加 0.15；>0.5s 不加；平移累积到后续行
+    def test_pause_range_targets_distinct_and_beat(self):
+        # 普通句补足 0.45–0.65、beat 句 0.75–0.95；各处不同；已有长间隔保留
+        ids = [f"L{i:02d}" for i in range(1, 21)]
+        starts = {lid: i * 1.2 for i, lid in enumerate(ids)}
+        starts["L10"] += 1.0  # 人为长间隔（约 1.2s），后续整体顺延
+        for lid in ids[10:]:
+            starts[lid] += 1.0
+        bounds = {k: (0.0, 1.0) for k in ids}
+        new, adj, gaps = cn.apply_sentence_pauses(starts, bounds, ids,
+                                                  beat_ids=["L20"])
+        for g in gaps:
+            lo, hi = (0.75, 0.95) if g["kind"] == "beat" else (0.45, 0.65)
+            self.assertTrue(lo <= g["target_s"] <= hi, g)
+            self.assertGreaterEqual(g["result_gap_s"], min(g["target_s"], g["gap_s"]))
+        results = [g["result_gap_s"] for g in gaps if g["added_s"] > 0]
+        self.assertEqual(len(results), len(set(results)))  # 每处不同
+        long_gap = next(g for g in gaps if g["before"] == "L10")
+        self.assertEqual(long_gap["added_s"], 0.0)  # 长间隔不压缩
+        self.assertGreater(long_gap["result_gap_s"], 0.65)
+        # 确定性：同输入重跑结果一致
+        again, _, gaps2 = cn.apply_sentence_pauses(starts, bounds, ids,
+                                                   beat_ids=["L20"])
+        self.assertEqual((new, gaps), (again, gaps2))
+
+    def test_pause_legacy_params_still_work(self):
+        # 显式旧参数走旧规则：间隔恰 0.5s 加 0.15；>0.5s 不加
         starts = {"L01": 0.0, "L02": 1.5, "L03": 3.01, "L04": 4.2}
-        bounds = {k: (0.0, 1.0) for k in starts}  # 每行末词 1.0s 结束
-        new, adj = cn.apply_sentence_pauses(starts, bounds, list(starts))
-        # L01→L02 间隔 0.5 加 → L02=1.65；L02 末 2.65→L03 3.16 间隔 0.51 不加；
-        # L03 末 4.16→L04 4.35 间隔 0.19 加 → L04=4.5
+        bounds = {k: (0.0, 1.0) for k in starts}
+        new, adj, gaps = cn.apply_sentence_pauses(starts, bounds, list(starts),
+                                                  threshold=0.5, add=0.15)
         self.assertEqual(new, {"L01": 0.0, "L02": 1.65, "L03": 3.16, "L04": 4.5})
         self.assertEqual([a["before"] for a in adj], ["L02", "L04"])
 
@@ -581,16 +604,21 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
             (proj / "film.json").write_text(json.dumps(film), encoding="utf-8")
             lines = json.loads((proj / "audio/lines.json").read_text(encoding="utf-8"))
             words = json.loads((proj / "audio/vo/words.json").read_text(encoding="utf-8"))
-            # L01 末词 3.5→L02 首词 4.0 间隔 0.5 加；L02 末 7.65→L03 8.15 间隔 0.5 加
-            cn.apply_voice_pauses(proj, lines, words)
+            # 新规则：L02 普通档、L03 片尾 beat 档，间隔补足到各自目标
+            applied = cn.apply_voice_pauses(proj, lines, words)
+            self.assertEqual(applied["mode"], "range")
+            self.assertEqual(applied["beatIds"], ["L03"])
+            for g in applied["gaps"]:
+                lo, hi = (0.75, 0.95) if g["kind"] == "beat" else (0.45, 0.65)
+                self.assertTrue(lo <= g["result_gap_s"] <= hi, g)
             once = json.loads((proj / "film.json").read_text(encoding="utf-8"))
-            self.assertEqual(once["voice"]["starts"],
-                             {"L01": 0.0, "L02": 4.15, "L03": 8.3})
             cn.apply_voice_pauses(proj, lines, words)  # 重跑不叠加
             twice = json.loads((proj / "film.json").read_text(encoding="utf-8"))
             self.assertEqual(twice["voice"]["starts"], once["voice"]["starts"])
-            cn.apply_voice_pauses(proj, lines, words, pause_add=0.3)  # 改参从基准重算
+            # 旧参数显式传入走旧规则并从基准重算；旧 film.voice.pause 不报错
+            cn.apply_voice_pauses(proj, lines, words, pause_add=0.3)
             changed = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual(changed["voice"]["pauseApplied"]["mode"], "legacy")
             self.assertEqual(changed["voice"]["starts"],
                              {"L01": 0.0, "L02": 4.3, "L03": 8.6})
 
