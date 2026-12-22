@@ -701,7 +701,7 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "需要 ffmpeg/ffprobe")
 class TestMaterialSegments(unittest.TestCase):
-    """素材选段：contact 初筛上限、scan 时间扫描、segments 精确切割与硬校验。"""
+    """素材选段：contact 三帧初筛、scan 动态扫描、segments 精确切割与硬校验。"""
 
     def _project(self, td):
         proj = Path(td)
@@ -743,6 +743,61 @@ class TestMaterialSegments(unittest.TestCase):
             self.assertEqual(report["segments"][0]["frames"], 60)
             self.assertEqual(report["segments"][0]["upscale"], 1.5)
 
+    def test_contact_video_three_frames_photo_one_frame(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._project(td)
+            shutil.copy(proj / "raw/source.mp4", proj / "raw/source2.mp4")
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                 "-i", "color=c=red:size=1280x720", "-frames:v", "1",
+                 str(proj / "raw/photo.jpg")],
+                check=True, timeout=TIMEOUT)
+            r = run_cn("contact", proj, "raw/source.mp4", "raw/source2.mp4",
+                       "raw/photo.jpg")
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            self.assertIn("3 件、7 格", r.stdout + r.stderr)
+            meta = cn.probe_media(proj / "out/contact-sheet.jpg", "test")
+            self.assertEqual((meta["width"], meta["height"]), (2880, 540))
+
+    def test_scan_plan_dynamic_intervals_and_sheets(self):
+        cases = [
+            (60, 20, 3.0, 1),
+            (120, 40, 3.0, 2),
+            (300, 60, 5.0, 3),
+            (600, 60, 10.0, 3),
+            (1800, 120, 15.0, 5),
+        ]
+        for duration, count, interval, sheets in cases:
+            plan = cn.scan_plan(duration)
+            self.assertEqual(plan["count"], count)
+            self.assertAlmostEqual(plan["interval"], interval)
+            self.assertEqual(plan["sheets"], sheets)
+
+    def test_scan_long_video_splits_sheets_and_range_interval(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._project(td)
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                 "-i", "testsrc2=size=320x180:rate=1:duration=119",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                 str(proj / "raw/long.mp4")],
+                check=True, timeout=TIMEOUT)
+            r = run_cn("scan", proj, "raw/long.mp4")
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            self.assertIn("40 帧", r.stdout + r.stderr)
+            self.assertIn("2 张", r.stdout + r.stderr)
+            first = cn.probe_media(proj / "out/scans/long-scan-01.jpg", "test")
+            second = cn.probe_media(proj / "out/scans/long-scan-02.jpg", "test")
+            self.assertEqual((first["width"], first["height"]), (1920, 1620))
+            self.assertEqual((second["width"], second["height"]), (1920, 1080))
+
+            r = run_cn("scan", proj, "raw/source.mp4", "--start", "1",
+                       "--end", "5", "--interval", "0.5")
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
+            self.assertIn("扫描 1.0–5.0s，8 帧", r.stdout + r.stderr)
+            meta = cn.probe_media(proj / "out/scans/source-scan.jpg", "test")
+            self.assertEqual((meta["width"], meta["height"]), (1920, 540))
+
     def test_segments_reject_forbidden_upscale_overlap_and_overuse(self):
         with tempfile.TemporaryDirectory() as td:
             proj = self._project(td)
@@ -767,6 +822,14 @@ class TestMaterialSegments(unittest.TestCase):
             r = run_cn("contact", proj, *[f"raw/{i}.mp4" for i in range(21)])
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("上限 20", r.stdout + r.stderr)
+
+    def test_contact_over_thirty_six_cells_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._project(td)
+            r = run_cn("contact", proj, *(["raw/source.mp4"] * 13))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("39 格", r.stdout + r.stderr)
+            self.assertIn("上限 36 格", r.stdout + r.stderr)
 
     def test_validate_manifest_check_requires_cut_frames(self):
         with tempfile.TemporaryDirectory() as td:

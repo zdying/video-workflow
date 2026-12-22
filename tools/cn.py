@@ -18,8 +18,8 @@
   check <project>      逐秒帧/逐帧纯黑/闪烁/静默/响度/时长检测；有 issues 非零退出
   flicker <project>    素材帧间亮度跳变（闪烁）检测；--file 指定素材，
                        未指定时扫镜头表引用的视频素材；检出非零退出
-  contact <project>    候选素材一帧拼图初筛（每张最多 20 件）
-  scan <project>       入选视频等间隔时间扫描图（带源时间标记，供 AI 选段）
+  contact <project>    候选素材拼图初筛（视频每件 3 帧、照片 1 帧，单张最多 36 格）
+  scan <project>       入选视频动态间隔时间扫描图（带源时间标记，长视频自动拆多张）
   segments <project>   按 segments.json 精确入点/时长/裁切切割帧序列
   all <project>        fonts → voice → validate → storyboard → render → check
                        （任一步失败非零退出，不报「全部完成」）
@@ -1198,9 +1198,10 @@ def tile_images(images, dest, cols, step, labels=None, cell_w=480, label_pos="to
         inputs += ["-i", str(img)]
         f = f"[{i}:v]scale={cell_w}:{cell_h}"
         if labels and font:
-            txt = labels[i].replace("\\", "").replace(":", "\\:").replace("'", "")
+            txt = (labels[i].replace("\\", "").replace(":", "\\:")
+                   .replace("'", ""))
             pos = "x=8:y=h-text_h-8" if label_pos == "bottom" else "x=w-text_w-8:y=8"
-            f += (f",drawtext=fontfile='{font}':text='{txt}':{pos}:fontsize=22:"
+            f += (f",drawtext=fontfile='{font}':text='{txt}':expansion=none:{pos}:fontsize=22:"
                   f"fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=6")
         filters.append(f + f"[v{i}]")
     total = rows * cols
@@ -1635,15 +1636,47 @@ def cmd_check(proj, file=None, expect_dur=None):
 
 
 
-def cmd_contact(proj, files, out=None, cols=4):
-    """候选素材拼图初筛：图片/视频候选抽帧拼 1 张 contact sheet，
-    每格标编号与源分辨率，一次验收不逐个读碎图。"""
+CONTACT_IMAGE_SUFFIXES = {
+    ".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp",
+}
+CONTACT_MAX_FILES = 20
+CONTACT_MAX_CELLS = 36
+CONTACT_VIDEO_POSITIONS = (0.2, 0.5, 0.8)
+
+
+def cmd_contact(proj, files, out=None, cols=6):
+    """候选素材拼图初筛：视频每件抽 20%/50%/80% 三帧，照片抽一帧。
+
+    单张最多 20 件、36 格；超过先预筛或拆张，不缩小每格硬塞。
+    每格标候选编号、源时间（视频）与源分辨率。
+    """
     if not files:
-        raise StepError("contact", "没有候选文件（用法: cn.py contact <工程> <候选图/视频...> [--out 图] [--cols 4]）")
-    if len(files) > 20:
-        raise StepError("contact", f"候选 {len(files)} 件超过单张拼图上限 20：先用元数据预筛或拆成多张，避免缩得看不清")
+        raise StepError("contact", "没有候选文件（用法: cn.py contact <工程> <候选图/视频...> [--out 图] [--cols 6]）")
+    if len(files) > CONTACT_MAX_FILES:
+        raise StepError(
+            "contact",
+            f"候选 {len(files)} 件超过单张拼图上限 {CONTACT_MAX_FILES}：先用元数据预筛或拆成多张，避免缩得看不清")
     if not isinstance(cols, int) or not (1 <= cols <= 6):
         raise StepError("contact", "--cols 须为 1–6 的整数")
+
+    candidates = []
+    cell_count = 0
+    for f in files:
+        src = Path(f).expanduser()
+        if not src.is_absolute():
+            src = (Path.cwd() / src) if (Path.cwd() / src).exists() else proj / src
+        if not src.exists():
+            raise StepError("contact", f"候选不存在: {f}")
+        meta = probe_media(src, "contact")
+        is_image = src.suffix.lower() in CONTACT_IMAGE_SUFFIXES
+        cell_count += 1 if is_image else len(CONTACT_VIDEO_POSITIONS)
+        candidates.append((src, meta, is_image))
+    if cell_count > CONTACT_MAX_CELLS:
+        raise StepError(
+            "contact",
+            f"候选共 {cell_count} 格，超过单张拼图上限 {CONTACT_MAX_CELLS} 格"
+            "（视频每件 3 格、照片每件 1 格）：先用元数据预筛或拆成多张，避免缩得看不清")
+
     dest = Path(out).expanduser() if out else proj / "out" / "contact-sheet.jpg"
     if not dest.is_absolute():
         dest = proj / dest
@@ -1651,30 +1684,29 @@ def cmd_contact(proj, files, out=None, cols=4):
     tmpdir = Path(tempfile.mkdtemp(prefix="cn-contact-"))
     imgs, labels = [], []
     try:
-        for i, f in enumerate(files):
-            src = Path(f).expanduser()
-            if not src.is_absolute():
-                src = (Path.cwd() / src) if (Path.cwd() / src).exists() else proj / src
-            if not src.exists():
-                raise StepError("contact", f"候选不存在: {f}")
-            probe = subprocess.run(
-                ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                 "-show_entries", "stream=width,height",
-                 "-of", "csv=p=0", str(src)],
-                capture_output=True, text=True, timeout=30)
-            parts = probe.stdout.strip().split(",")
-            if len(parts) < 2 or not parts[0].isdigit():
-                raise StepError("contact", f"读不出画面尺寸: {f}")
-            w, h = int(parts[0]), int(parts[1])
-            frame = tmpdir / f"cand-{i:03d}.jpg"
-            run(["ffmpeg", "-y", "-loglevel", "error", "-i", src,
-                 "-vf", "thumbnail,scale=960:-2", "-frames:v", "1", frame], "contact")
-            imgs.append(frame)
-            labels.append(f"#{i + 1} {w}x{h} {src.name}"[:40])
+        for i, (src, meta, is_image) in enumerate(candidates):
+            positions = (None,) if is_image else CONTACT_VIDEO_POSITIONS
+            for j, position in enumerate(positions):
+                frame = tmpdir / f"cand-{i:03d}-{j}.jpg"
+                if is_image:
+                    run(["ffmpeg", "-y", "-loglevel", "error", "-i", src,
+                         "-vf", "scale=960:-2", "-frames:v", "1", frame], "contact")
+                    label = f"#{i + 1} {meta['width']}x{meta['height']}"
+                else:
+                    t = meta["duration"] * position
+                    run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t:.3f}",
+                         "-i", src, "-vf", "scale=960:-2", "-frames:v", "1", frame],
+                        "contact")
+                    label = (f"#{i + 1} {int(position * 100)}% t={t:.1f}s "
+                             f"{meta['width']}x{meta['height']}")
+                if not frame.exists() or frame.stat().st_size == 0:
+                    raise StepError("contact", f"候选抽帧失败: {src.name}")
+                imgs.append(frame)
+                labels.append(label[:52])
         tile_images(imgs, dest, cols=cols, step="contact", labels=labels, cell_w=480)
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
-    log("contact", f"候选拼图: {dest}（{len(files)} 件，编号与源分辨率已标注）")
+    log("contact", f"候选拼图: {dest}（{len(files)} 件、{len(imgs)} 格，编号/源时间/源分辨率已标注）")
     return dest
 
 
@@ -1712,35 +1744,93 @@ def resolve_input_path(proj, value, step):
     return src
 
 
-def cmd_scan(proj, files, out_dir=None, frames=None, cols=4):
-    """入选视频时间扫描图：等间隔抽帧并标源时间，供 AI 判断可用/禁用段。
+SCAN_MAX_FRAMES_PER_SHEET = 24
 
-    默认帧数随片长自适应（约每 5 秒一帧，12–24 帧）；每格 480px 宽。
-    AI 只读扫描图，不逐帧读源视频。输出 out/scans/<素材名>-scan.jpg。
+
+def scan_plan(range_duration, frames=None, interval=None):
+    """按扫描范围时长决定默认间隔；返回帧数、实际间隔与拼图张数。
+
+    默认：≤2 分钟每 3 秒、≤5 分钟每 5 秒、≤15 分钟每 10 秒、
+    更长每 15 秒。局部细扫可用 interval 覆盖；每张最多 24 帧，
+    超过拆多张，不缩小每格。
+    """
+    if interval is None and frames is None:
+        if range_duration <= 120:
+            interval = 3.0
+        elif range_duration <= 300:
+            interval = 5.0
+        elif range_duration <= 900:
+            interval = 10.0
+        else:
+            interval = 15.0
+    count = frames if frames is not None else max(4, math.ceil(range_duration / interval))
+    return {
+        "count": count,
+        "interval": range_duration / count,
+        "sheets": math.ceil(count / SCAN_MAX_FRAMES_PER_SHEET),
+    }
+
+
+def cmd_scan(proj, files, out_dir=None, frames=None, cols=4,
+             start=0.0, end=None, interval=None):
+    """入选视频时间扫描图：动态间隔抽帧并标源时间，供 AI 判断可用/禁用段。
+
+    默认间隔随扫描范围时长变化；长视频拆成多张扫描图，每张最多
+    24 帧、每格 480px 宽。--start/--end 限定局部范围，--interval
+    指定细扫间隔，--frames 指定总帧数。AI 只读扫描图，不逐帧读源视频。
     """
     if not files:
-        raise StepError("scan", "没有入选视频（用法: cn.py scan <工程> <视频...> [--frames 12] [--cols 4]）")
+        raise StepError(
+            "scan",
+            "没有入选视频（用法: cn.py scan <工程> <视频...> "
+            "[--start 秒 --end 秒] [--interval 秒|--frames N] [--cols 4]）")
     if not isinstance(cols, int) or not (1 <= cols <= 6):
         raise StepError("scan", "--cols 须为 1–6 的整数")
-    if frames is not None and (not isinstance(frames, int) or not (4 <= frames <= 36)):
-        raise StepError("scan", "--frames 须为 4–36 的整数")
+    if frames is not None and interval is not None:
+        raise StepError("scan", "--frames 与 --interval 只能选一个")
+    if frames is not None and (not isinstance(frames, int) or not (4 <= frames <= 240)):
+        raise StepError("scan", "--frames 须为 4–240 的整数")
+    if interval is not None and (
+            not isinstance(interval, (int, float)) or isinstance(interval, bool)
+            or not math.isfinite(interval) or not (0.25 <= interval <= 60)):
+        raise StepError("scan", "--interval 须为 0.25–60 秒")
+    if (not isinstance(start, (int, float)) or isinstance(start, bool)
+            or not math.isfinite(start) or start < 0):
+        raise StepError("scan", "--start 须为不小于 0 的秒数")
+    if end is not None and (
+            not isinstance(end, (int, float)) or isinstance(end, bool)
+            or not math.isfinite(end) or end <= start):
+        raise StepError("scan", "--end 须大于 --start")
+
     dest_dir = Path(out_dir).expanduser() if out_dir else proj / "out" / "scans"
     if not dest_dir.is_absolute():
         dest_dir = proj / dest_dir
     dest_dir.mkdir(parents=True, exist_ok=True)
-    outputs, used_names = [], set()
+    outputs, used_stems = [], set()
     for value in files:
         src = resolve_input_path(proj, value, "scan")
         meta = probe_media(src, "scan")
         dur = meta["duration"]
-        count = frames or min(24, max(12, math.ceil(dur / 5)))
-        times = [(i + 0.5) * dur / count for i in range(count)]
+        range_start = float(start)
+        range_end = dur if end is None else float(end)
+        if range_start >= dur:
+            raise StepError("scan", f"--start {range_start:.1f}s 超出 {src.name} 时长 {dur:.1f}s")
+        if range_end > dur + 0.05:
+            raise StepError("scan", f"--end {range_end:.1f}s 超出 {src.name} 时长 {dur:.1f}s")
+        range_end = min(range_end, dur)
+        range_duration = range_end - range_start
+        plan = scan_plan(range_duration, frames=frames, interval=interval)
+        count = plan["count"]
+        times = [range_start + (i + 0.5) * range_duration / count
+                 for i in range(count)]
+
         stem = re.sub(r"[^A-Za-z0-9._-]+", "-", src.stem).strip("-") or "source"
-        name, suffix = f"{stem}-scan.jpg", 2
-        while name in used_names:
-            name = f"{stem}-{suffix}-scan.jpg"; suffix += 1
-        used_names.add(name)
-        dest = dest_dir / name
+        base_stem, suffix = stem, 2
+        while stem in used_stems:
+            stem = f"{base_stem}-{suffix}"
+            suffix += 1
+        used_stems.add(stem)
+
         with tempfile.TemporaryDirectory(prefix="cn-scan-") as td:
             imgs, labels = [], []
             for i, t in enumerate(times):
@@ -1752,10 +1842,23 @@ def cmd_scan(proj, files, out_dir=None, frames=None, cols=4):
                     raise StepError("scan", f"{src.name} 在 {t:.1f}s 抽不到帧")
                 imgs.append(frame)
                 labels.append(f"t={t:.1f}s {meta['width']}x{meta['height']}")
-            tile_images(imgs, dest, cols=cols, step="scan", labels=labels,
-                        cell_w=480, label_pos="bottom")
-        outputs.append(dest)
-        log("scan", f"{src.name}: {dur:.1f}s，{count} 帧（约每 {dur / count:.1f}s 一帧）→ {dest}")
+            sheet_paths = []
+            for sheet_index in range(plan["sheets"]):
+                lo = sheet_index * SCAN_MAX_FRAMES_PER_SHEET
+                hi = lo + SCAN_MAX_FRAMES_PER_SHEET
+                if plan["sheets"] == 1:
+                    name = f"{stem}-scan.jpg"
+                else:
+                    name = f"{stem}-scan-{sheet_index + 1:02d}.jpg"
+                dest = dest_dir / name
+                tile_images(imgs[lo:hi], dest, cols=cols, step="scan",
+                            labels=labels[lo:hi], cell_w=480, label_pos="bottom")
+                sheet_paths.append(dest)
+        outputs.extend(sheet_paths)
+        log("scan",
+            f"{src.name}: 扫描 {range_start:.1f}–{range_end:.1f}s，{count} 帧"
+            f"（约每 {plan['interval']:.1f}s 一帧，{plan['sheets']} 张）→ "
+            + ", ".join(str(p) for p in sheet_paths))
     return outputs
 
 
@@ -2113,14 +2216,20 @@ def main(argv=None):
         if name == "srt":
             p.add_argument("--out", default=None)
         if name == "contact":
-            p.add_argument("files", nargs="*", help="候选图片/视频路径")
+            p.add_argument("files", nargs="*", help="候选图片/视频路径（视频每件 3 帧、照片 1 帧）")
             p.add_argument("--out", default=None)
-            p.add_argument("--cols", type=int, default=4)
+            p.add_argument("--cols", type=int, default=6)
         if name == "scan":
             p.add_argument("files", nargs="*", help="入选视频路径")
             p.add_argument("--out-dir", default=None)
+            p.add_argument("--start", type=float, default=0.0,
+                           help="扫描范围起始秒（默认 0）")
+            p.add_argument("--end", type=float, default=None,
+                           help="扫描范围结束秒（默认视频结尾）")
+            p.add_argument("--interval", type=float, default=None,
+                           help="抽帧间隔秒（默认按范围时长动态决定；局部细扫可设 0.5–3）")
             p.add_argument("--frames", type=int, default=None,
-                           help="每支抽帧数（默认按时长约每 5 秒一帧，12–24）")
+                           help="每支总抽帧数（与 --interval 二选一；每张最多 24 帧）")
             p.add_argument("--cols", type=int, default=4)
         if name == "segments":
             p.add_argument("--manifest", default=None, help="选段清单（默认工程 segments.json）")
@@ -2159,7 +2268,8 @@ def main(argv=None):
             elif args.cmd == "contact": cmd_contact(proj, args.files, out=args.out, cols=args.cols)
             elif args.cmd == "scan":
                 cmd_scan(proj, args.files, out_dir=args.out_dir,
-                         frames=args.frames, cols=args.cols)
+                         frames=args.frames, cols=args.cols,
+                         start=args.start, end=args.end, interval=args.interval)
             elif args.cmd == "segments":
                 cmd_segments(proj, manifest=args.manifest, only=args.only)
             elif args.cmd == "all": cmd_all(proj)

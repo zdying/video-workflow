@@ -52,7 +52,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 工具 CLI（tools/cn.py）
 
-子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`（`--pause-threshold/--pause-add` 句间停顿参数）、`contact <project> <候选...>`（一帧拼图初筛）、`scan <project> <视频...>`（等间隔时间扫描图）、`segments <project> [--only id...]`（按清单切帧序列）、`storyboard <project>`（先 validate+fonts）、`sample <project>`（流水线中以全长时长作低清全片，见 `steps/05-渲染.md`「工具清单与顺序」）、`render <project>`（含 srt+封面）、`cover <project>`、`srt <project>`、`check <project>`（成片检测口径见 `steps/05-渲染.md`「机器检测与异常复查」）、`flicker <project> [--file 素材]`（素材闪烁预检）、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
+子命令：`new <dir>`、`validate <project>`、`fonts <project>`、`voice <project>`（`--pause-threshold/--pause-add` 句间停顿参数）、`contact <project> <候选...>`（视频每件三帧、照片一帧拼图初筛，单张最多 36 格）、`scan <project> <视频...> [--start 秒 --end 秒] [--interval 秒|--frames N]`（按时长动态间隔时间扫描图，每张最多 24 帧、长视频拆多张）、`segments <project> [--only id...]`（按清单切帧序列）、`storyboard <project>`（先 validate+fonts）、`sample <project>`（流水线中以全长时长作低清全片，见 `steps/05-渲染.md`「工具清单与顺序」）、`render <project>`（含 srt+封面）、`cover <project>`、`srt <project>`、`check <project>`（成片检测口径见 `steps/05-渲染.md`「机器检测与异常复查」）、`flicker <project> [--file 素材]`（素材闪烁预检）、`all <project>`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）。
 - 产物不覆盖已有成片：带版本后缀；失败非零退出并说明哪一步。
 - 自检报告写 `<project>/out/check-report.json` 与 `.md`（含 frames_checked/black_frames/black_declared_count/flicker/luma_spikes 字段）；闪烁预检报告 `out/flicker-report.json`。
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
