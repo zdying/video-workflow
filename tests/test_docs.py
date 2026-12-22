@@ -118,6 +118,8 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertIn("不因找不到确切视频就停工或放弃选题", footage)
         self.assertIn("通用画面不得冒充具体事件", footage)
         self.assertIn("仅因使用通用素材不需逐件请用户确认", footage)
+        self.assertIn("数据卡按叙事需要选用，不只是素材不足时的最后备选", footage)
+        self.assertIn("已有通用素材时，该用数据卡仍用数据卡", footage)
 
     def test_usage_accounting_has_generic_rule_and_muse_adapter(self):
         skill = SKILL.read_text(encoding="utf-8")
