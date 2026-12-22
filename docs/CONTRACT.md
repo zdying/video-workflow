@@ -60,9 +60,9 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 用量统计
 
-用量统计是平台适配项，不改变制作流程：每步记录会话与主 Agent 标识，关口汇总主 Agent 与子 Agent 的实际输入/输出 token（用量）和耗时；交接单带历任会话/Agent 标识与累计数。平台没有逐调用实际记录时明说无法统计，不用上下文大小或字符数估算冒充。
+用量统计是平台适配项，不改变制作流程：开工记时刻与会话标识，定稿时汇总主 Agent 与子 Agent 的实际输入/输出 token（用量）和耗时；换会话时交接单带会话/Agent 标识与累计数。平台没有逐调用实际记录时明说无法统计，不用上下文大小或字符数估算冒充。
 
-Muse 环境用 `muse.db` 查询。先按其规则读 schema、querying 与相关表说明，再以本步 `chat_id` 查 `agent.agents.root_session_id` 下的全部 Agent，关联 `agent.agent_message_token_usage` 汇总。不要用 `agent.token_usage` 代替消息级记录，也不要用上下文估计快照。
+Muse 环境用 `muse.db` 查询。先按其规则读 schema、querying 与相关表说明，再以本片 `chat_id` 查 `agent.agents.root_session_id` 下的主 Agent，子 Agent 按 `parent_agent_id` 关联到主 Agent 一并汇总（子 Agent 的 `root_session_id` 不是本片会话，只查 root 会漏算），关联 `agent.agent_message_token_usage`。不要用 `agent.token_usage` 代替消息级记录，也不要用上下文估计快照。
 
 ```sql
 SELECT a.agent_id, a.kind, a.depth,
