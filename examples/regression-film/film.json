@@ -12,7 +12,10 @@
   "dur": 18,
   "fps": 30,
   "width": 1920,
-  "height": 1080
+  "height": 1080,
+  "cover": {
+   "at": 1.2
+  }
  },
  "shots": [
   {
@@ -25,7 +28,6 @@
    "credit": "代码绘制示意图 · 无第三方版权",
    "source": "示例数据 · 2026",
    "params": {
-    "kicker": "先说结论",
     "value": 30,
     "unit": "%",
     "subject": "一年少了三成水",
@@ -37,7 +39,8 @@
      1,
      1.03
     ],
-    "transition": "hardCut"
+    "transition": "hardCut",
+    "sourceTag": false
    }
   },
   {
@@ -188,8 +191,11 @@
     "startWord": 0,
     "endWord": 7
    },
-   "zh": "先说结论|这条河少了{三成水}",
-   "en": "This river lost 30% of its water."
+   "zh": "这条河|少了{三成水}",
+   "en": "This river lost 30% of its water.",
+   "t0": 0,
+   "t1": 2.9,
+   "dwellException": true
   },
   {
    "id": "C02",
@@ -199,7 +205,9 @@
     "endWord": 6
    },
    "zh": "河道比十年前|{窄了一半}",
-   "en": "The channel is half as wide now."
+   "en": "The channel is half as wide now.",
+   "t0": 2.9,
+   "t1": 5.52
   },
   {
    "id": "C03",
@@ -209,7 +217,9 @@
     "endWord": 4
    },
    "zh": "账本上|入海水量只剩{60}",
-   "en": "Only 60 reaches the ocean."
+   "en": "Only 60 reaches the ocean.",
+   "t0": 5.9,
+   "t1": 8.36
   },
   {
    "id": "C04",
@@ -219,7 +229,9 @@
     "endWord": 5
    },
    "zh": "水从源头|一路被{截走}",
-   "en": "Water is taken along the route."
+   "en": "Water is taken along the route.",
+   "t0": 8.4,
+   "t1": 11.06
   },
   {
    "id": "C05",
@@ -229,7 +241,10 @@
     "endWord": 5
    },
    "zh": "调度令写明|{生态流量}底线",
-   "en": "The order sets a flow floor."
+   "en": "The order sets a flow floor.",
+   "t0": 11.8,
+   "t1": 14,
+   "dwellException": true
   },
   {
    "id": "C06",
@@ -240,7 +255,10 @@
    },
    "zh": "账算清了|{水才留得住}",
    "en": "Count the water, keep the river.",
-   "big": 1.25
+   "big": 1.25,
+   "t0": 14.4,
+   "t1": 16.5,
+   "dwellException": true
   }
  ],
  "music": {
