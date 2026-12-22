@@ -58,6 +58,27 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
 - 渲染复用 core/render（video.mjs/still.mjs/readcheck.mjs/srt.py/mux.sh），路径以技能目录为 LIB。直调 still/mix/ffmpeg 无校验钩子，正式流程只走 cn.py。
 
+## 用量统计
+
+用量统计是平台适配项，不改变制作流程：每步记录会话与主 Agent 标识，关口汇总主 Agent 与子 Agent 的实际输入/输出 token（用量）和耗时；交接单带历任会话/Agent 标识与累计数。平台没有逐调用实际记录时明说无法统计，不用上下文大小或字符数估算冒充。
+
+Muse 环境用 `muse.db` 查询。先按其规则读 schema、querying 与相关表说明，再以本步 `chat_id` 查 `agent.agents.root_session_id` 下的全部 Agent，关联 `agent.agent_message_token_usage` 汇总。不要用 `agent.token_usage` 代替消息级记录，也不要用上下文估计快照。
+
+```sql
+SELECT a.agent_id, a.kind, a.depth,
+       count(u.message_id) AS message_rows,
+       coalesce(sum(u.input_tokens), 0) AS input_tokens,
+       coalesce(sum(u.output_tokens), 0) AS output_tokens
+FROM agent.agents a
+LEFT JOIN agent.agent_message_token_usage u ON u.agent_id = a.agent_id
+WHERE a.root_session_id = '<chat_id>'
+GROUP BY a.agent_id, a.kind, a.depth
+ORDER BY a.depth, a.agent_id
+LIMIT 100
+```
+
+其他 Agent 平台使用其自身的实际用量记录；没有等价记录时只记耗时并注明用量不可得，不要求实现 Muse 的表结构。
+
 ## 测试
 
 - `node --test tests/visual.test.mjs`、`node --test tests/timeline.test.mjs` 与 `python3 -m unittest discover -s tests -p 'test_*.py'` 均可跑；无网络、无大模型依赖的测试必须全过；需素材/模型的回归单独标记并说明（`tests/README.md`）。

@@ -103,6 +103,17 @@ class TestDocsPipeline(unittest.TestCase):
             self.assertNotIn("SPEC.md", path.read_text(encoding="utf-8"),
                              f"{path.relative_to(ROOT)} 不得引用已删除的 SPEC.md")
 
+    def test_usage_accounting_has_generic_rule_and_muse_adapter(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        contract = (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
+        self.assertIn("平台有逐调用记录才统计", skill)
+        self.assertIn("不用上下文估算", skill)
+        self.assertIn("`docs/CONTRACT.md`「用量统计」", skill)
+        self.assertIn("agent.agent_message_token_usage", contract)
+        self.assertIn("agent.agents.root_session_id", contract)
+        self.assertIn("不要用 `agent.token_usage`", contract)
+        self.assertIn("其他 Agent 平台使用其自身的实际用量记录", contract)
+
     def test_skill_size_is_two_to_three_kb(self):
         size = len(SKILL.read_bytes())
         self.assertGreaterEqual(size, 2 * 1024,
