@@ -437,6 +437,8 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   expectInvalid(ccBy, /CC BY.*credit|credit/, 'CC BY 无 credit');
   const junkCredit = validFilm(); junkCredit.shots[0].credit = '示意图 · 本片绘制';
   expectInvalid(junkCredit, /无信息量/, '署名无信息量表述');
+  const longCredit = validFilm(); longCredit.shots[0].credit = '这段素材由某机构在某年某月拍摄并授权本片在各平台使用 · CC BY 4.0 详细授权条款与使用范围说明见片尾来源行全文';
+  expectInvalid(longCredit, /credit.*过长/, '署名过长');
   const dupSource = validFilm(); dupSource.shots[3].credit = dupSource.shots[3].source;
   expectInvalid(dupSource, /重复同一来源/, 'source 与 credit 重复');
   const noSource = validFilm(); delete noSource.shots[3].source;
