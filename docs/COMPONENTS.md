@@ -22,9 +22,9 @@ engine.pack;               // 'caption-news'（默认）或 'aurora-night'；eng
 
 film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编译，见 `docs/CONTRACT.md`）；clause-only 字幕进引擎直接抛错，不静默丢弃。`inOffset` 已移除，入场提前量只由编译器 leadIn 决定。
 
-组件经 `engine.components` 暴露（只留通用原语）：captionCard、bug、sourceTag、credit、veil、ledger、num、bigNumber、hook、footage、photo、lineChart、barChart、ledgerCard/dataRows、split、grid、freeze、mapRoute、documentHighlight、titleCard、endCard、drawCover、lowerThird、backdrop、glowDisc、rowBand、scanBand、chipLabel、particleField、flowArrows、fieldLines、discImage、diagramLabel、annotate。工具 `engine.helpers`：缓动、mulberry/hash01、hexA、gradeOverlay、`VISUAL_PARAMS`、`lookParams`、`ACCENTS`、`TRANSITIONS`。
+组件经 `engine.components` 暴露（只留通用原语）：captionCard、bug、sourceTag、credit、veil、ledger、num、bigNumber、hook、footage、photo、lineChart、barChart、ledgerCard/dataRows、split、grid、freeze、mapRoute、documentHighlight、titleCard、endCard、drawCover、lowerThird、backdrop、glowDisc、rowBand、scanBand、chipLabel、particleField、flowArrows、fieldLines、discImage、diagramLabel、annotate，及第一批效果组件 effectProportion/effectSplitFlap/effectNumberLock/effectDots/effectDocRows/effectDocMark/effectClaimCheck/effectKnown/effectGridStages/effectStaircase/effectPunchCircle/effectFreezeMagnify/effectControlStrip/effectPrintObject/effectTitleToBug/effectBarRanking（实现与参数校验在 `lib/effects.mjs`）。工具 `engine.helpers`：缓动、mulberry/hash01、hexA、gradeOverlay、`VISUAL_PARAMS`、`lookParams`、`ACCENTS`、`TRANSITIONS`。
 
-镜头类型与参数约定见 `lib/caption-news.js` 文件头注释与模板 `template/film.json`。选题专属示意图用定制镜头：`type:"custom"` 加 `params.kind`，或 `type:"custom:<名>"`，在工程 `custom.js` 用 `registerShot` 注册回调，复用字幕、时间轴与素材系统，不改共享库。未注册 kind 画可见报错面板，绝不静默黑帧。转场 `params.transition` 只许当前包转场集（默认包：hardCut/flash/cardSlide/splitOpen/gridRise/punchIn/mask），集外抛错。镜头可用 `params.effect` 引用效果登记表编号，兼容校验见 `docs/PACKS.md`。
+镜头类型与参数约定见 `lib/caption-news.js` 文件头注释与模板 `template/film.json`。选题专属示意图用定制镜头：`type:"custom"` 加 `params.kind`，或 `type:"custom:<名>"`，在工程 `custom.js` 用 `registerShot` 注册回调，复用字幕、时间轴与素材系统，不改共享库。未注册 kind 画可见报错面板，绝不静默黑帧。转场 `params.transition` 只许当前包转场集（默认包：hardCut/flash/cardSlide/splitOpen/gridRise/punchIn/mask），集外抛错。通用效果镜头用 `type:"effect"` 加 `params.effect` 编号（A02 用 title、C04 用 barChart 增强），参数口径见效果登记表，兼容与参数校验见 `docs/PACKS.md`。
 
 ### 内置通用 kind（纯数据驱动，无需 custom.js）
 
@@ -56,7 +56,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 
 ## 改共享库的规矩
 
-改参数或组件行为必须同步改自动测试并说明；改完跑 `node --test tests/visual.test.mjs tests/timeline.test.mjs`、`python3 -m unittest discover -s tests -p 'test_*.py'`、`node tests/regression.mjs`，并用示例工程重新渲染抽帧亲自检查。
+改参数或组件行为必须同步改自动测试并说明；改完跑 `node --test tests/packs.test.mjs tests/effects.test.mjs tests/visual.test.mjs tests/timeline.test.mjs`、`python3 -m unittest discover -s tests -p 'test_*.py'`、`node tests/regression.mjs`，并用示例工程重新渲染抽帧亲自检查。
 
 长句缩小与字幕审计口径见 `steps/04-定调与分镜.md`「字幕参数」与「校验与总览自检」；接口形状见 `docs/CONTRACT.md`。
 

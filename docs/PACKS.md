@@ -49,9 +49,16 @@ Node 校验共用同一份。
 登记，再在分镜中选用。效果实现读包参数供皮肤：同一效果换包只换
 tokens/字幕/调色/转场/声音参数，不改动作代码。
 
-镜头引用：`params.effect="编号"`，参数仍写在该镜 `params` 内，镜头
-`type` 不变。现有镜头类型与效果的映射见登记表 `shotTypes`；不写
-`params.effect` 的工程按原镜头类型照常校验与渲染，不受兼容校验影响。
+镜头引用：`params.effect="编号"`，参数仍写在该镜 `params` 内。
+通用效果镜头用 `type:"effect"` 加 `params.effect`（第一批：
+C02/C05/C08/C09/D02/D04/D07/D08/F05/F10/G02/G03/H04/I09）；
+A02 用 `type:"title"`、C04 用 `type:"barChart"` 在原镜头类型上增强。
+效果参数校验（缺失/非法 fail-closed，指出哪一镜与原因）在
+`lib/effects.mjs` 的 `validateEffectParams`，进 `validateFilm` 主路径；
+声音事件由同文件 `effectSoundEvents` 展开，类型均在包白名单内
+（逐位锁定用 tick，不用铃音）。现有镜头类型与效果的映射见登记表
+`shotTypes`；不写 `params.effect` 的工程按原镜头类型照常校验与渲染，
+不受兼容校验影响。
 
 ## 兼容校验
 
