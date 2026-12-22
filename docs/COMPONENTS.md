@@ -1,30 +1,30 @@
 # 共享组件说明
 
-共享库只有一份实现，后续做片直接调用，不再每支复制一份再改。版式、配色与动效语法按账本系统（`ledger`），字幕入场参数见 `steps/04-定调与分镜.md`「字幕参数」；素材调色见 `steps/03-素材.md`「画面可用性与预处理」。
+共享库只有一份实现，后续做片直接调用，不再每支复制一份再改。整体语法由风格包供：包定义与效果登记的单一来源在 `lib/packs.mjs`，规范见 `docs/PACKS.md`；效果只实现动作、皮肤读包参数。版式坐标与色义见 `steps/04-定调与分镜.md`「版式参数（1920×1080）」，字幕参数见同文件「字幕参数」，素材调色见 `steps/03-素材.md`「画面可用性与预处理」。
 
-**默认视觉账本 `ledger`**：版式坐标与色义见 `steps/04-定调与分镜.md`「版式参数（1920×1080）」，调色见 `steps/03-素材.md`「画面可用性与预处理」；组件侧默认：照片推镜 1→1.028、定格时间码 chip 默认开、无星尘/半透明条带/扫描光带/辉光叠层，颜色按语义取不轮换。
+**默认包 `caption-news`**（账本 `ledger` tokens）：组件侧默认照片推镜 1→1.028、定格时间码 chip 默认开、无星尘/半透明条带/扫描光带/辉光叠层，颜色按语义取不轮换。
 
-深蓝星尘是具名预设 **`look:'aurora-night'`**（深蓝渐变+星尘+辉光+条带+扫描光带+冷调，推镜 1.03→1.11），须 `film.meta.look`/`opts.look` 显式选用非默认；未知 look 抛错。`VISUAL_PARAMS` 恒为 ledger，当前预设见 `engine.look`/`helpers.lookParams`。
+深蓝星尘是变体包 **`aurora-night`**（继承字幕新闻包语法，只换 tokens：深蓝渐变+星尘+辉光+条带+扫描光带+冷调，推镜 1.03→1.11），须 `film.meta.pack`（或旧 `meta.look`）显式选用非默认；未知包/未知 look 抛错。`VISUAL_PARAMS` 恒为默认包 tokens，当前包见 `engine.pack`，当前 tokens 见 `engine.look`/`helpers.lookParams`。
 
 ## lib/caption-news.js（浏览器）
 
 ```js
-import { createEngine, CAPTION_PARAMS, LOOKS, VISUAL_PARAMS, TRANSITIONS } from './caption-news.js';
-const engine = createEngine(canvas, film, { customShots, assetBase, look });
+import { createEngine, PACKS, EFFECTS } from './caption-news.js';
+const engine = createEngine(canvas, film, { customShots, assetBase, pack });
 await engine.ready;        // 字体与静态图预载
 engine.render(t);          // 同步绘制任意时刻一帧（确定性纯函数）
 engine.texts();            // 当前帧文字清单（阅读检查用）
 engine.events();           // 拟音事件表（白名单，禁令见 steps/04-定调与分镜.md「声音设计」）
 await engine.preload(t);   // 等该时刻素材齐了再渲染
 engine.drawCover(t);       // 封面帧（经 cn.py cover/render 产出，交付名见 steps/05-渲染.md「导出规格」）
-engine.look;               // 'ledger'（默认）或 'aurora-night'
+engine.pack;               // 'caption-news'（默认）或 'aurora-night'；engine.look 为 tokens 名（兼容）
 ```
 
 film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编译，见 `docs/CONTRACT.md`）；clause-only 字幕进引擎直接抛错，不静默丢弃。`inOffset` 已移除，入场提前量只由编译器 leadIn 决定。
 
 组件经 `engine.components` 暴露（只留通用原语）：captionCard、bug、sourceTag、credit、veil、ledger、num、bigNumber、hook、footage、photo、lineChart、barChart、ledgerCard/dataRows、split、grid、freeze、mapRoute、documentHighlight、titleCard、endCard、drawCover、lowerThird、backdrop、glowDisc、rowBand、scanBand、chipLabel、particleField、flowArrows、fieldLines、discImage、diagramLabel、annotate。工具 `engine.helpers`：缓动、mulberry/hash01、hexA、gradeOverlay、`VISUAL_PARAMS`、`lookParams`、`ACCENTS`、`TRANSITIONS`。
 
-镜头类型与参数约定见 `lib/caption-news.js` 文件头注释与模板 `template/film.json`。选题专属示意图用定制镜头：`type:"custom"` 加 `params.kind`，或 `type:"custom:<名>"`，在工程 `custom.js` 用 `registerShot` 注册回调，复用字幕、时间轴与素材系统，不改共享库。未注册 kind 画可见报错面板，绝不静默黑帧。转场 `params.transition` 只许固定集（hardCut/flash/cardSlide/splitOpen/gridRise/punchIn/mask），集外抛错。
+镜头类型与参数约定见 `lib/caption-news.js` 文件头注释与模板 `template/film.json`。选题专属示意图用定制镜头：`type:"custom"` 加 `params.kind`，或 `type:"custom:<名>"`，在工程 `custom.js` 用 `registerShot` 注册回调，复用字幕、时间轴与素材系统，不改共享库。未注册 kind 画可见报错面板，绝不静默黑帧。转场 `params.transition` 只许当前包转场集（默认包：hardCut/flash/cardSlide/splitOpen/gridRise/punchIn/mask），集外抛错。镜头可用 `params.effect` 引用效果登记表编号，兼容校验见 `docs/PACKS.md`。
 
 ### 内置通用 kind（纯数据驱动，无需 custom.js）
 
@@ -32,7 +32,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 
 选题专属 kind（粒子碰撞、太阳风、磁层、磁重联、爆发、螺旋沉降、高度标尺等）**不在共享库**，只在各工程 `custom.js` 注册。新选题照此在自己工程 custom.js 写 kind，只拼装共享原语。方向规则：粒子/箭头方向与叙事因果一致（源在左、目标在右则水平向右 slope 0、dir 向右、箭头向右），`tests/visual.test.mjs` 有方向断言锁定。
 
-### 视觉系统（ledger 默认 / aurora-night 预设）
+### 视觉系统（默认包 caption-news / 变体包 aurora-night）
 
 - **背景**：ledger 纯账本底+规则线+红双边距；aurora-night 才有深蓝渐变+辉光+200 星尘+颗粒+暗角。`params.bg` 可调 seed/stars/grain/glow/vignette（仅预设内）。
 - **数据行**：ledger 直绘账本底，标记条 8px 按语义色（hot 蜂蜜黄、loss/负值红、其余 `#5E5C55`），多列同一基线（标记条｜标签｜细节｜等宽数值右对齐｜单位｜结果），行逐个展开入场；aurora-night 才有半透明条带 + 26px 彩色竖条 + 扫描光带，颜色缺省按强调色轮换。`rows:[{label,detail,value,unit,result,color,hot,loss,decimals,at}]`。
@@ -44,14 +44,15 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，`FLASH_PARAMS` 共用）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
 - **角标**：三段式（频道名黄块 `meta.bugChannel ?? meta.bugZh` + 主题中文 `meta.bugTopicZh ?? meta.titleZh` + 主题英文小 caps `meta.bugTopicEn ?? meta.bugEn`）。
 
-字幕参数 `CAPTION_PARAMS` 测试锁定，数值见 `steps/04-定调与分镜.md`「字幕参数」；实现要点：阴影单层不叠绘同字形，高亮字在黄块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
+字幕参数由包 `caption.params` 供（兼容别名 `CAPTION_PARAMS` 恒等于默认包），测试锁定，数值见 `steps/04-定调与分镜.md`「字幕参数」；实现要点：阴影单层不叠绘同字形，高亮字在黄块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
 
 ## lib/timeline.mjs（Node 纯逻辑）
 
-- `validateFilm(film)`：结构、镜头、字幕、素材、声音与统计硬校验（阈值见 `steps/04-定调与分镜.md`），错误指出哪一镜/哪条字幕、哪个字段、为什么。
+- `validateFilm(film)`：结构、镜头、字幕、素材、声音、效果兼容与统计硬校验（阈值由当前包 `validation.limits` 供，见 `steps/04-定调与分镜.md`），错误指出哪一镜/哪条字幕、哪个字段、为什么。未知包/客串超额/原生效果异包使用均硬报错。
 - `compileCaptions(film, wordTimings)`：clause 锚点加词级时码编译字幕起止（时钟与停留口径见 `steps/04-定调与分镜.md`「字幕参数」）；接受元组与对象两种词时码形状。
 - `captionTimingErrors(captions, wordTimings)`：字幕与配音对齐审计（锚词对应、覆盖率、停留）。
-- `CAPTION_PARAMS`、`SHOT_TYPES`、`VALIDATION_LIMITS`：规范参数与校验阈值。
+- `PACKS`、`EFFECTS`、`resolvePack`、`checkEffectCompat`：风格包、效果登记与兼容校验（`lib/packs.mjs`，规范见 `docs/PACKS.md`）。
+- `CAPTION_PARAMS`、`SHOT_TYPES`、`VALIDATION_LIMITS`：兼容别名，恒等于默认包参数。
 
 ## 改共享库的规矩
 

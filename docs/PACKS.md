@@ -1,0 +1,73 @@
+# 风格包与效果登记规范
+
+风格包定整支片的整体语法；效果库供每个镜头选。效果只实现动作与结构，
+皮肤（配色、字体、版式、调色、转场、声音）读当前包参数，不写死。
+单一来源：`lib/packs.mjs`（包定义、效果登记、兼容校验），浏览器引擎与
+Node 校验共用同一份。
+
+## 风格包
+
+包字段：
+
+| 字段 | 内容 |
+|---|---|
+| `id` / `nameZh` / `nameEn` | 包标识与名称 |
+| `inherits` | 继承语法与原生效果的母包 id 数组（变体包用） |
+| `tokens` | 设计参数：背景、辉光、面板、强调色、粒子、纸面、芯片、推镜等视觉参数 |
+| `caption` | `{form, params}`：字幕形态与字幕参数（入场、高亮、时钟、版式坐标、色义） |
+| `grade` | `{filter, flash:{alphaMax}}`：全片统一调色滤镜与白闪强度上限 |
+| `transitions` | 转场集：集外转场校验与渲染均报错 |
+| `sound` | `{allowedEvents, engineEvents, bannedTokens, music:{bpm,renderer,samplerRequiresApproval}}`：拟音白名单、引擎事件白名单、禁用声音、配乐口径 |
+| `validation` | `{guestLimit, limits}`：客串限额与校验阈值（单镜、静态、停留、占比、网格等） |
+
+现有包：
+
+- `caption-news`（字幕新闻，默认包）：账本 tokens（`ledger`）、语块字幕卡形态。
+- `aurora-night`（深蓝星尘，变体包）：继承 `caption-news` 全部语法，
+  只换 tokens；须显式选用，不作默认。
+
+选包：工程 `meta.pack` 写包 id。不写 `pack` 时按旧 `meta.look` 兼容映射
+（`ledger`→`caption-news`、`aurora-night`→`aurora-night`）；都不写用默认包。
+`pack` 与 `look` 同时写且不一致、未知包、未知 look，一律报错，不回退默认。
+引擎 `opts.pack`/`opts.look` 同口径覆盖 meta。`engine.pack` 为当前包 id，
+`engine.look` 为当前包 tokens 名（兼容旧读法）。
+
+新包接入：只在 `lib/packs.mjs` 登记包定义；字幕形态、转场集、声音体系、
+校验阈值与现有包不同时逐项写全，不靠代码里散落的默认值。包参数改动
+须同步自动测试并用示例工程抽帧复查。
+
+## 效果登记
+
+效果条目字段：`id`（效果编号，无编号的既有组件用 slug）、`nameZh`、
+`nameEn`、`compat`（`universal` 通用 / `native` 原生 / `guest` 客串）、
+`status`（`implemented` 已实现 / `partial` 部分实现）、`pack`（原生效果的
+所属包）、`shotTypes`（映射的现有镜头类型）、`components`（映射的共享
+组件）、`params`（参数口径）、`requires`（素材/数据前提）、`sound`
+（声音事件）、`validation`（校验口径）。
+
+登记表只登记已有实现。未登记效果不得在工程中引用；新效果先实现、
+登记，再在分镜中选用。效果实现读包参数供皮肤：同一效果换包只换
+tokens/字幕/调色/转场/声音参数，不改动作代码。
+
+镜头引用：`params.effect="编号"`，参数仍写在该镜 `params` 内，镜头
+`type` 不变。现有镜头类型与效果的映射见登记表 `shotTypes`；不写
+`params.effect` 的工程按原镜头类型照常校验与渲染，不受兼容校验影响。
+
+## 兼容校验
+
+校验在 `validateFilm` 主路径执行，报错指出哪一镜、为什么：
+
+- 引用未登记效果：报错。
+- 原生（`native`）效果：只许所属包使用；继承该包的变体包可用，异包报错。
+- 客串（`guest`）效果：须显式声明 `params.guest=true` 并写
+  `params.guestReason`；未声明报错。通用效果写了客串声明同样计入限额。
+- 客串限额：全片客串镜数超过当前包 `validation.guestLimit` 报错。
+- 客串声明不写 `params.effect`：报错（须指明客串哪个效果）。
+- 转场不在当前包 `transitions` 内：校验报错，渲染同样抛错。
+
+## 兼容别名
+
+旧导出保留且恒等于默认包对应参数：`CAPTION_PARAMS`、`FLASH_PARAMS`、
+`TRANSITIONS`、`LOOKS`、`VISUAL_PARAMS`（引擎侧）、`VALIDATION_LIMITS`、
+`BANNED_SOUND_TOKENS`、`ALLOWED_EVENT_TYPES`（校验侧）。新代码读包，
+不新增全局写死参数。

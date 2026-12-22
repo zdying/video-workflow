@@ -113,7 +113,7 @@ test('转场固定集（集外抛错）', () => {
     ['hardCut', 'flash', 'cardSlide', 'splitOpen', 'gridRise', 'punchIn', 'mask']);
   const { engine } = engineFor([{ id: 's', a: 0, b: 4, type: 'ledger',
     params: { rows: [], transition: 'dissolve' } }]);
-  assert.throws(() => engine.render(1), /不在固定集/);
+  assert.throws(() => engine.render(1), /不在 caption-news 包转场集/);
 });
 
 test('共享库只留通用组件，选题 kind 不在共享库', () => {

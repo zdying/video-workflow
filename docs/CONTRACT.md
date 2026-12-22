@@ -9,15 +9,15 @@
 - `template/`：新片模板（素材占位，换真实授权素材才可交付）；`tools/`：一条命令 CLI；`examples/`：回归示例（选题 kind 在各示例 `custom.js`）。
 - `tests/`：自动测试与回归 harness（只读引用 lib/tools/template/examples，不改实现；发现问题记录）。
 - `scripts/`：`setup.sh` 安装与状态检查、`resources.sh` 公共资源下载（默认必需包，采样/hdri 可选）、`assets.json` 版本钉死清单。
-- `docs/`：本契约与组件说明，按需查；`README.md`：安装与快速开始。
+- `docs/`：本契约、组件说明与风格包规范（`PACKS.md`），按需查；`README.md`：安装与快速开始。
 
 ## 影片工程格式（模板与示例共用）
 
 工程目录至少含：
 
-- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh,bugEn,look?,dur,fps:30,width:1920,height:1080}, voice:{starts:{lineId:秒}}, shots:[...], captions:[...], music:{...}}`
-  - `meta.look` 缺省 `ledger`（账本）；`aurora-night` 须显式写。未知 look 抛错。
-  - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|custom（或 `custom:<名>`）。切点 a/b 在 0.5s 网格；`params.transition` 只许固定集 hardCut/flash/cardSlide/splitOpen/gridRise/punchIn/mask。
+- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh,bugEn,pack?,look?,dur,fps:30,width:1920,height:1080}, voice:{starts:{lineId:秒}}, shots:[...], captions:[...], music:{...}}`
+  - `meta.pack` 选风格包（默认 `caption-news`；`aurora-night` 须显式写）；旧 `meta.look` 兼容映射（`ledger`→`caption-news`）。未知包/未知 look/pack 与 look 不一致报错。规范见 `docs/PACKS.md`。
+  - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|custom（或 `custom:<名>`）。切点 a/b 在 0.5s 网格；`params.transition` 只许当前包转场集（默认包 hardCut/flash/cardSlide/splitOpen/gridRise/punchIn/mask）；`params.effect` 可选引用效果登记表编号，客串须 `params.guest=true`+`params.guestReason` 且不超包限额。
   - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差 >0.15s 时 validate 报错，不回写覆盖）。zh 用 `|` 分 2–3 语块、`{关键词}` 标高亮且恰好一个。纯文字拍写 `textOnly:true`（无 clause 时停留仍 ≥1.8s，时码由编译/校验口径处理，见 timeline 实现）。
   - music: `{bpm, renderer:'original-synth'（默认）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}]}`（数值与禁令见 `steps/04-定调与分镜.md`「声音设计」）；foley/events 类型走白名单，禁令内类型硬报错。
   - `blackFrames`/`flickerAllow`（可选）：`[{a,b,reason}]` 有意黑场/有意闪烁声明区间，`cn.py check` 逐帧纯黑与闪烁检测据此放行；格式非法 validate 硬报错。`voice.pause:{threshold,add}`（可选）：句间停顿参数（默认见 `steps/02-配音.md`「停顿与时码」）；`cn.py voice` 应用后写 `voice.pauseApplied`（含 baseStarts，幂等）。
@@ -46,9 +46,10 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 共享库 API（lib/）
 
-- `lib/caption-news.js`（浏览器 ES module）：导出 `CAPTION_PARAMS`、`FLASH_PARAMS`、`LOOKS`（ledger 默认 / aurora-night 预设）、`VISUAL_PARAMS`（恒为 ledger）、`TRANSITIONS`、`createEngine(canvas, film, opts)` 返回 `{render(t), texts(), events(), ready, preload, drawCover, components, helpers, duration, failedAssets, look}`。film 须为编译产物（字幕带 t0/t1），clause-only 抛错。组件：captionCard/bug/sourceTag/credit/veil/ledger/num/bigNumber/hook/footage/photo/lineChart/barChart/ledgerCard/dataRows/split/grid/freeze/mapRoute/documentHighlight/titleCard/endCard/drawCover/lowerThird/backdrop/particleField/flowArrows/fieldLines/discImage/diagramLabel/annotate/rowBand/scanBand/chipLabel/glowDisc。内置 kind 只留通用 particleField/dataRows/colorCard；选题 kind 在各工程 custom.js。
-- `lib/timeline.mjs`（Node 纯逻辑）：导出 `validateFilm(film) -> {ok,errors[],warnings[],stats}`、`compileCaptions(film, wordTimings)`（钳制与例外口径见 `steps/04-定调与分镜.md`「字幕参数」）、`captionTimingErrors(captions, wordTimings, opts)`（`opts.shots`/`opts.boundaries` 传切点审计钳制）、`SHOT_TYPES`、`CAPTION_PARAMS`、`VALIDATION_LIMITS`。词时码接受元组与对象两种形状。
-- 字幕参数对象 `CAPTION_PARAMS` 字段与字幕参数对应，数值以 `steps/04-定调与分镜.md`「字幕参数」为准。
+- `lib/packs.mjs`（浏览器与 Node 共用）：风格包定义 `PACKS`、效果登记 `EFFECTS`、`resolvePack(meta,opts)`、`checkEffectCompat(shots,pack)`，规范见 `docs/PACKS.md`。
+- `lib/caption-news.js`（浏览器 ES module）：导出 `PACKS`、`EFFECTS`、`resolvePack` 与兼容别名 `CAPTION_PARAMS`、`FLASH_PARAMS`、`LOOKS`、`VISUAL_PARAMS`（恒为默认包）、`TRANSITIONS`；`createEngine(canvas, film, opts)` 返回 `{render(t), texts(), events(), ready, preload, drawCover, components, helpers, duration, failedAssets, look, pack}`。film 须为编译产物（字幕带 t0/t1），clause-only 抛错。组件：captionCard/bug/sourceTag/credit/veil/ledger/num/bigNumber/hook/footage/photo/lineChart/barChart/ledgerCard/dataRows/split/grid/freeze/mapRoute/documentHighlight/titleCard/endCard/drawCover/lowerThird/backdrop/particleField/flowArrows/fieldLines/discImage/diagramLabel/annotate/rowBand/scanBand/chipLabel/glowDisc。内置 kind 只留通用 particleField/dataRows/colorCard；选题 kind 在各工程 custom.js。
+- `lib/timeline.mjs`（Node 纯逻辑）：导出 `validateFilm(film) -> {ok,errors[],warnings[],stats}`（含风格包解析与效果兼容校验，`stats.pack` 为当前包）、`compileCaptions(film, wordTimings)`（钳制与例外口径见 `steps/04-定调与分镜.md`「字幕参数」）、`captionTimingErrors(captions, wordTimings, opts)`（`opts.shots`/`opts.boundaries` 传切点审计钳制）、`SHOT_TYPES` 与兼容别名 `CAPTION_PARAMS`、`VALIDATION_LIMITS`。词时码接受元组与对象两种形状。
+- 字幕参数由包 `caption.params` 供，数值以 `steps/04-定调与分镜.md`「字幕参数」为准。
 
 ## 工具 CLI（tools/cn.py）
 
