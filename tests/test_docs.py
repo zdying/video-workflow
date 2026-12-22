@@ -103,6 +103,17 @@ class TestDocsPipeline(unittest.TestCase):
             self.assertNotIn("SPEC.md", path.read_text(encoding="utf-8"),
                              f"{path.relative_to(ROOT)} 不得引用已删除的 SPEC.md")
 
+    def test_material_shortage_is_flagged_before_storyboard(self):
+        script = STEPS[0].read_text(encoding="utf-8")
+        footage = STEPS[2].read_text(encoding="utf-8")
+        self.assertIn("素材可行性预检", script)
+        self.assertIn("不能只写“素材可能偏少”", script)
+        self.assertIn("未经用户确认，不把高风险选题当作素材充足推进", script)
+        self.assertIn("先算动态覆盖量", footage)
+        self.assertIn("预计不足时不等第 4 步", footage)
+        self.assertIn("照片慢推、示意图和数据卡不计动态实拍", footage)
+        self.assertIn("差额未补足或未经用户确认接受处理方案，本步不算完成", footage)
+
     def test_usage_accounting_has_generic_rule_and_muse_adapter(self):
         skill = SKILL.read_text(encoding="utf-8")
         contract = (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
