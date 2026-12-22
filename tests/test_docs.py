@@ -114,12 +114,9 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertIn("照片慢推、示意图和数据卡不计动态实拍", footage)
         self.assertIn("差额未补足或未经用户确认接受处理方案，本步不算完成", footage)
         self.assertIn("不追求每镜 100% 吻合", footage)
-        self.assertIn("确切动态不足时自动扩搜", footage)
-        self.assertIn("不因找不到确切视频就停工或放弃选题", footage)
-        self.assertIn("通用画面不得冒充具体事件", footage)
-        self.assertIn("仅因使用通用素材不需逐件请用户确认", footage)
-        self.assertIn("数据卡按叙事需要选用，不只是素材不足时的最后备选", footage)
-        self.assertIn("已有通用素材时，该用数据卡仍用数据卡", footage)
+        self.assertIn("确切不足就扩搜通用，不停工", footage)
+        self.assertIn("不冒充具体事件", footage)
+        self.assertIn("数据卡、示意、地图、文件按叙事选用", footage)
 
     def test_usage_accounting_has_generic_rule_and_muse_adapter(self):
         skill = SKILL.read_text(encoding="utf-8")
