@@ -13,7 +13,7 @@
   storyboard <project> 先 validate+fonts，再每镜中点帧拼总览图
   sample <project>     渲染样片（默认前 30 秒，--dur 可调）
   render <project>     分段渲染（指纹缓存）+ 混音 + mux + srt + 封面 poster.jpg
-  cover <project>      单独产封面 out/poster.jpg（still 抽帧 + 标题叠加）
+  cover <project>      单独产封面 out/poster.jpg（首页完成帧原帧，meta.cover.at 指定时刻）
   srt <project>        由编译字幕产 srt（条数与 captions 一致性校验）
   check <project>      逐秒帧/逐帧纯黑/闪烁/静默/响度/时长检测；有 issues 非零退出
   flicker <project>    素材帧间亮度跳变（闪烁）检测；--file 指定素材，
@@ -1247,12 +1247,17 @@ def cmd_storyboard(proj):
 
 
 def make_cover(frame_jpg, film, dest, step="cover"):
-    """封面 = 画面帧 + 大标题叠加（黄块底 + 墨字 + 英文行）。
-    lib/caption-news.js 有 drawCover(t) 接口，但 template/main.js 未暴露到页面，
-    cn.py 无法经 still.mjs 调用，故在此用抽帧+标题叠加实现同等交付物；
-    main.js 若支持 ?cover=1（render 调 drawCover），可改走页面封面帧。"""
+    """首页即封面：默认直接产出指定时刻原帧，不另叠标题。
+    meta.cover.overlayTitle=true 仅供旧工程显式兼容叠加（黄块底 + 墨字 + 英文行）。"""
     meta = film.get("meta") or {}
     cover_opts = meta.get("cover") or {}
+    if cover_opts.get("overlayTitle") is not True:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if Path(frame_jpg).resolve() != Path(dest).resolve():
+            shutil.copyfile(frame_jpg, dest)
+        if not dest.exists() or dest.stat().st_size == 0:
+            raise StepError(step, f"封面未产出: {dest}")
+        return dest
     title_zh = cover_opts.get("titleZh") or meta.get("titleZh") or ""
     title_en = cover_opts.get("titleEn") or meta.get("titleEn") or ""
     lines = [ln for ln in str(title_zh).split("|") if ln]
@@ -1328,7 +1333,8 @@ def cmd_cover(proj, at=None, out=None):
         dest = proj / dest
     make_cover(frame, result["compiled_film"], dest, step="cover")
     frame.unlink(missing_ok=True)
-    log("cover", f"封面: {dest}（取帧 {t:.2f}s + 标题叠加）")
+    overlay = ((result["compiled_film"].get("meta") or {}).get("cover") or {}).get("overlayTitle") is True
+    log("cover", f"封面: {dest}（首页完成帧 {t:.2f}s" + (" + 标题叠加）" if overlay else " 原帧）"))
     return dest
 
 

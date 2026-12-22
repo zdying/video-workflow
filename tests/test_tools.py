@@ -405,7 +405,8 @@ class TestCheckAndCover(unittest.TestCase):
             picked2 = cn.select_check_file(proj, film, file="out/film-v2.mp4")
             self.assertEqual(picked2.name, "film-v2.mp4")
 
-    def test_cover_overlay_from_frame(self):
+    def test_cover_default_is_original_frame_no_overlay(self):
+        """首页即封面：默认直接产出原帧、不叠标题；overlayTitle 显式开启才叠。"""
         with tempfile.TemporaryDirectory() as td:
             proj = write_project(Path(td))
             frame = proj / "frame.jpg"
@@ -413,7 +414,14 @@ class TestCheckAndCover(unittest.TestCase):
                             "-i", "color=c=0x223344:s=1920x1080", "-frames:v", "1", str(frame)],
                            check=True, capture_output=True, timeout=60)
             dest = cn.make_cover(frame, valid_film(), proj / "out/poster.jpg")
-            self.assertTrue(dest.exists() and dest.stat().st_size > 0)
+            self.assertEqual(dest.read_bytes(), frame.read_bytes(),
+                             "默认封面须为原帧字节一致，不叠标题")
+            film = valid_film()
+            film["meta"]["cover"] = {"at": 1.0, "overlayTitle": True}
+            dest2 = cn.make_cover(frame, film, proj / "out/poster-overlay.jpg")
+            self.assertTrue(dest2.exists() and dest2.stat().st_size > 0)
+            self.assertNotEqual(dest2.read_bytes(), frame.read_bytes(),
+                                "overlayTitle=true 才叠加标题")
 
     def test_fingerprint_changes_with_frame_font_timeline(self):
         with tempfile.TemporaryDirectory() as td:

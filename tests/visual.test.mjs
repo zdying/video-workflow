@@ -108,6 +108,17 @@ test('字幕规范参数锁定（规范版）', () => {
   assert.equal(CAPTION_PARAMS.panel, '#151512');
 });
 
+test('drawCover 默认产出原帧不叠标题，overlayTitle 显式开启才叠', () => {
+  const captions = [{ id: 'c1', t0: 0, t1: 3, zh: '信号跑一趟|要{整整一天}', en: 'A full day.' }];
+  const { engine } = engineFor(LEDGER_SHOT, captions, { meta: { cover: { at: 1 } } });
+  const texts = engine.drawCover();
+  assert.ok(!texts.some(x => x.id === 'cover-title'), '默认封面不得叠加标题');
+  assert.ok(texts.some(x => x.id === 'cap:c1'), '默认封面为原帧，含一句字幕');
+  assert.ok(texts.some(x => x.id === 'bug'), '默认封面为原帧，含左上角标');
+  const overlay = engine.drawCover(1, { overlayTitle: true });
+  assert.ok(overlay.some(x => x.id === 'cover-title'), 'overlayTitle=true 才叠加标题');
+});
+
 test('转场固定集（集外抛错）', () => {
   assert.deepEqual([...TRANSITIONS],
     ['hardCut', 'flash', 'cardSlide', 'splitOpen', 'gridRise', 'punchIn', 'mask', 'bandWipe']);

@@ -9,6 +9,10 @@
   "bugZh": "示例新闻",
   "bugTopicZh": "示例标题",
   "bugEn": "EXAMPLE TITLE",
+  "cover": {
+   "_comment": "cover.at 必填：首页数字滚动完成帧时刻，封面直接取该帧原帧、不叠标题；overlayTitle 仅旧工程显式兼容，默认关",
+   "at": 1.2
+  },
   "dur": 18,
   "fps": 30,
   "width": 1920,
@@ -25,7 +29,6 @@
    "credit": "视频 示例作者 · CC BY 4.0",
    "source": "示例数据 · 2026",
    "params": {
-    "kicker": "先说结论",
     "value": 30,
     "unit": "%",
     "subject": "一年少了三成水",
@@ -189,7 +192,7 @@
     "startWord": 0,
     "endWord": 7
    },
-   "zh": "先说结论|这条河少了{三成水}",
+   "zh": "这条河|少了{三成水}",
    "en": "The bottom line first: a one-line hook."
   },
   {

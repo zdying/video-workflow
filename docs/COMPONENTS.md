@@ -16,7 +16,7 @@ engine.render(t);          // 同步绘制任意时刻一帧（确定性纯函�
 engine.texts();            // 当前帧文字清单（阅读检查用）
 engine.events();           // 拟音事件表（白名单，禁令见 steps/04-定调与分镜.md「声音设计」）
 await engine.preload(t);   // 等该时刻素材齐了再渲染
-engine.drawCover(t);       // 封面帧（经 cn.py cover/render 产出，交付名见 steps/05-渲染.md「导出规格」）
+engine.drawCover(t);       // 封面帧 = 首页完成帧原帧（默认不叠标题；meta.cover.at 指定时刻，见 steps/05-渲染.md「导出规格」）
 engine.pack;               // 'caption-news'（默认）或 'aurora-night'；engine.look 为 tokens 名（兼容）
 ```
 
@@ -42,6 +42,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **照片/实拍**：调色见 `steps/03-素材.md`「画面可用性与预处理」；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。
 - **钩子**：字阶分明（kicker 小字 + 黄块大数字 + 单位/主题词），整行等比适配不裁切。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
 - **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，`FLASH_PARAMS` 共用）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
+- **封面**：首页即封面，`drawCover` 默认直接产出 `meta.cover.at` 时刻原帧（含角标、字幕、右上署名），不叠标题；`meta.cover.overlayTitle=true` 仅供旧工程显式兼容叠加，默认关。
 - **角标**：三段式（频道名黄块 `meta.bugChannel ?? meta.bugZh` + 主题中文 `meta.bugTopicZh ?? meta.titleZh` + 主题英文小 caps `meta.bugTopicEn ?? meta.bugEn`）。
 
 字幕参数由包 `caption.params` 供（兼容别名 `CAPTION_PARAMS` 恒等于默认包），测试锁定，数值见 `steps/04-定调与分镜.md`「字幕参数」；实现要点：阴影单层不叠绘同字形，高亮字在黄块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。

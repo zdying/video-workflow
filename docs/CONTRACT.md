@@ -40,7 +40,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
   → film.compiled.json → main.js 只读 → lib 引擎 render(t)
 ```
 
-硬报错（退出码非零）：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、声音禁令、占比/连续/单镜/静态/切点网格/素材重复超限、credit/source 缺失、params 素材缺失、字体缺字、关键词 ≠1、fit 低于下限、地图/文件缺底图/bbox、check issues（阈值见 `steps/04-定调与分镜.md` 与 `steps/05-渲染.md`）。封面由 `cn.py cover`/`render` 产出（still 抽帧+标题叠加），走同一 validate 前置。
+硬报错（退出码非零）：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、声音禁令、占比/连续/单镜/静态/切点网格/素材重复超限、credit/source 缺失、params 素材缺失、字体缺字、关键词 ≠1、fit 低于下限、地图/文件缺底图/bbox、check issues（阈值见 `steps/04-定调与分镜.md` 与 `steps/05-渲染.md`）。封面由 `cn.py cover`/`render` 产出：固定取首页数字滚动完成帧（`meta.cover.at` 指定时刻）原帧，不另叠标题（`meta.cover.overlayTitle=true` 仅旧工程显式兼容），走同一 validate 前置。
 
 已知未闭环（不假装）：直调 `core/render/still.mjs`、工程 `mix.py`、`ffmpeg` 无校验钩子，须走 `cn.py`；低清全片响度门、中文片英文锚词检查跳过、旧工程须先跑 `cn.py voice` 写 manifest。
 
