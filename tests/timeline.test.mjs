@@ -254,6 +254,20 @@ test('captionTimingErrors：对齐无误，错位被检出', { skip }, () => {
   assert.ok(lib.captionTimingErrors(cutShort, { L01: WORDS.L01 }).length > 0, '提前消失应被检出');
 });
 
+test('asr 预期形：整行 clause 锚词为登记误听形时 en 写正确原句放行', { skip }, () => {
+  const film = validFilm();
+  film.captions = [
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 2 }, zh: '藏着|{沃斯托克湖}', en: 'lies Lake Vostok.' },
+  ];
+  const words = { L01: [['Lies', 0.3, 0.5], ['leak', 0.5, 0.8], ['Vostock.', 0.8, 1.5]] };
+  const caps = asArray(lib.compileCaptions(film, words));
+  assert.ok(lib.captionTimingErrors(caps, words).some(e => e.includes('词不对应')),
+    '未登记 asr 预期时误听形应报错');
+  assert.deepEqual(
+    lib.captionTimingErrors(caps, words, { asrLines: { L01: 'Lies leak Vostock.' } }), [],
+    '登记 asr 预期且整行锚定时应放行');
+});
+
 test('连续口播封顶停留属例外：下一句紧跟时不报停留不足', { skip }, () => {
   const film = validFilm();
   film.captions = [

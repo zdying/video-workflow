@@ -406,7 +406,7 @@ def check_voice_products(proj, film, lines, step="validate"):
 
 
 # ---------------------------------------------------------------- timeline 桥
-def timeline_bridge(film, words, starts):
+def timeline_bridge(film, words, starts, lines=None):
     """调用 lib/timeline.mjs 做 compileCaptions + validateFilm(编译后) + 词级审计。
     lib 缺失/Node 失败硬报错——绝不回退内置弱校验（审计 S6）。"""
     lib = SKILL / "lib/timeline.mjs"
@@ -421,6 +421,8 @@ def timeline_bridge(film, words, starts):
             "noCaptionLines": voice.get("noCaptionLines") or [],
             "noCaptionRanges": voice.get("noCaption") or [],
             "shots": film.get("shots") or [],
+            "asrLines": {ln["id"]: ln["asr"] for ln in (lines or [])
+                         if isinstance(ln, dict) and ln.get("id") and ln.get("asr")},
         },
     }
     script = (
@@ -520,7 +522,7 @@ def cmd_validate(proj, film=None):
     try:
         lines = load_lines(proj, step="validate")
         words, starts = check_voice_products(proj, film, lines, step="validate")
-        bridge = timeline_bridge(film, words, starts)
+        bridge = timeline_bridge(film, words, starts, lines)
         result = bridge["validate"]
         errors = list(result.get("errors", []))
         if bridge.get("compileError"):
