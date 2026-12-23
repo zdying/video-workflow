@@ -613,3 +613,18 @@ test('ASR 将小数拆分为独立 token（如 "25" 与 ".9"）时应与 "25.9" 
   const caps = asArray(lib.compileCaptions(film, words));
   assert.deepEqual(lib.captionTimingErrors(caps, words, { shots: film.shots }), []);
 });
+
+test('卫星素材复用：同素材不同期不计、同一期重复仍计上限', { skip }, () => {
+  const mk = dates => {
+    const film = validFilm();
+    film.meta.pack = 'satellite-briefing'; film.meta.dur = 15;
+    film.shots = dates.map((date, i) => ({
+      id: `s${i + 1}`, a: i * 5, b: i * 5 + 5, type: 'effect', asset: 'assets/sat.jpg',
+      credit: '示例影像 · 公共领域',
+      params: { effect: 'E06', date, scaleKm: 100, scalePx: 240 },
+    }));
+    return errText(lib.validateFilm(film));
+  };
+  assert.ok(!mk(['2000', '2006', '2014']).includes('超过上限'), '不同期不应计复用');
+  assert.ok(mk(['2014', '2014', '2014']).includes('超过上限'), '同一期重复应计复用');
+});

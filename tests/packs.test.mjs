@@ -152,7 +152,7 @@ test('引擎选包：默认 caption-news，look 兼容映射，未知包抛错',
   assert.throws(() => createEngine(mockCanvas(), engineFilm({ look: 'neon' })), /未知 look/);
 });
 
-test('卫星简报包：画面语法独立、字幕全账号统一大字幕，look 兼容映射', () => {
+test('卫星简报包：画面语法独立、所有风格包共用同一套大字幕，look 兼容映射', () => {
   const r = resolvePack({ pack: 'satellite-briefing' });
   assert.equal(r.packId, 'satellite-briefing');
   assert.equal(r.lookName, 'satellite-briefing');

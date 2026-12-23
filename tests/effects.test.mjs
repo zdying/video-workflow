@@ -44,12 +44,12 @@ export const VALID_SHOTS = {
   B06: { id: 's', a: 0, b: 5, type: 'effect', asset: 'a.jpg', ...SRC, params: { effect: 'B06', guest: true, guestReason: '海报化标题插入', title: '第一根钢', en: 'FIRST STEEL', date: '1930.3.17' } },
   I02: { id: 's', a: 0, b: 5, type: 'effect', asset: 'frames/city', ...SRC, params: { effect: 'I02', frames: 900, speed: 12, blend: 12, label: '车流成河' } },
   // 卫星简报厂线
-  E06: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E06', date: '2018-08-21', scaleKm: 100, scalePx: 274, altitudeKm: 705, grade: 'mixed', colorReturn: { focus: [.72, .4], radius: .24 }, focus: [.62, .5], reticle: { focus: [.72, .4], label: '北咸海' }, outline: { points: [[.55, .3], [.8, .28], [.84, .6], [.58, .72]], label: '1960 年岸线', labelAt: [.1, .8], dash: true }, labels: [{ at: [.18, .3], text: '盐漠', leaderTo: [.6, .55] }], reading: { label: '剩余水面', value: 7, unit: '%', note: 'Landsat 实测' } } },
-  E07: { id: 's', a: 0, b: 5, type: 'effect', ...SRC, params: { effect: 'E07', before: { asset: 'a.jpg', date: '2000' }, after: { asset: 'b.jpg', date: '2018' }, mode: 'scan', scaleKm: 100, reading: { label: '东盆地', value: 0, unit: '%', note: '2014 年干涸' } } },
-  E08: { id: 's', a: 0, b: 6, type: 'effect', ...SRC, params: { effect: 'E08', plates: [{ asset: 'a.jpg', date: '2000', value: 26 }, { asset: 'b.jpg', date: '2006', value: 17 }, { asset: 'c.jpg', date: '2014', value: 10 }, { asset: 'd.jpg', date: '2018', value: 8 }], scaleKm: 100, rings: [{ points: [[.55, .3], [.8, .28], [.84, .6], [.58, .72]], date: '2000' }], reading: { label: '水面', unit: '%', note: 'MODIS 实测' } } },
-  E09: { id: 's', a: 0, b: 5, type: 'effect', ...SRC, params: { effect: 'E09', plates: [{ asset: 'a.jpg', altitudeKm: 3800 }, { asset: 'b.jpg', altitudeKm: 600 }, { asset: 'c.jpg', altitudeKm: 90 }], direction: 'dive', focus: [.62, .5], reticle: { label: '咸海' } } },
-  E10: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E10', date: '2018', scaleKm: 100, from: { at: [.3, .62], label: '穆伊纳克旧港' }, to: { at: [.72, .42], label: '今日水面' }, distanceKm: 95, tickKm: 10 } },
-  E11: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E11', date: '2018', scaleKm: 100, claim: { label: '咸海', note: '地图上仍标注为海', polygon: [[.52, .26], [.82, .24], [.86, .62], [.56, .76]] }, reading: { label: '剩余', value: 7, unit: '%', note: '影像测量' } } },
+  E06: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E06', date: '2018-08-21', scaleKm: 100, scalePx: 274, altitudeKm: 705, grade: 'mixed', colorReturn: { focus: [.72, .4], radius: .24 }, focus: [.62, .5], reticle: { focus: [.72, .4], label: '示例湖北部' }, outline: { points: [[.55, .3], [.8, .28], [.84, .6], [.58, .72]], label: '历史岸线', labelAt: [.1, .8], dash: true }, labels: [{ at: [.18, .3], text: '示例盐滩', leaderTo: [.6, .55] }], reading: { label: '示例水面占比', value: 42, unit: '%', note: '示例实测' } } },
+  E07: { id: 's', a: 0, b: 5, type: 'effect', ...SRC, params: { effect: 'E07', before: { asset: 'a.jpg', date: '2000' }, after: { asset: 'b.jpg', date: '2018' }, mode: 'scan', scaleKm: 100, scalePx: 240, reading: { label: '示例东部', value: 0, unit: '%', note: '示例注' } } },
+  E08: { id: 's', a: 0, b: 6, type: 'effect', ...SRC, params: { effect: 'E08', plates: [{ asset: 'a.jpg', date: '2000', value: 26 }, { asset: 'b.jpg', date: '2006', value: 17 }, { asset: 'c.jpg', date: '2014', value: 10 }, { asset: 'd.jpg', date: '2018', value: 8 }], scaleKm: 100, scalePx: 240, rings: [{ points: [[.55, .3], [.8, .28], [.84, .6], [.58, .72]], date: '2000' }], reading: { label: '示例水面', unit: '%', note: '示例实测' } } },
+  E09: { id: 's', a: 0, b: 5, type: 'effect', ...SRC, params: { effect: 'E09', plates: [{ asset: 'a.jpg', altitudeKm: 3800 }, { asset: 'b.jpg', altitudeKm: 600 }, { asset: 'c.jpg', altitudeKm: 90 }], direction: 'dive', altitudeSource: '示例高度口径', focus: [.62, .5], reticle: { label: '示例湖' } } },
+  E10: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E10', date: '2018', scaleKm: 100, scalePx: 240, from: { at: [.3, .62], label: '示例旧港' }, to: { at: [.72, .42], label: '示例水面' }, distanceKm: 95, tickKm: 10 } },
+  E11: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E11', date: '2018', scaleKm: 100, scalePx: 240, claim: { label: '示例湖', note: '地图上仍标注为湖', polygon: [[.52, .26], [.82, .24], [.86, .62], [.56, .76]] }, reading: { label: '示例占比', value: 42, unit: '%', note: '影像测量' } } },
 };
 
 test('三批 38 条全部登记为已实现，客串分级正确', () => {
@@ -124,7 +124,9 @@ test('非法参数被拦（逐条）', () => {
     ['D03', s => { s.params.marks = []; }, /marks 不能为空/],
     ['G04', s => { s.params.marks[0].focus = [1.4, .5]; }, /focus/],
     ['B06', s => { s.params.title = '一二三四五六七'; }, /2–6 字/],
-    ['E06', s => { delete s.params.date; }, /date 缺失/],
+    ['E06', s => { s.params.showDate = true; delete s.params.date; }, /showDate/],
+    ['E06', s => { delete s.params.scalePx; }, /scalePx 缺失/],
+    ['E09', s => { delete s.params.altitudeSource; }, /altitudeSource/],
     ['E06', s => { s.params.grade = 'neon'; }, /grade/],
     ['E07', s => { delete s.params.after.asset; }, /after\.asset/],
     ['E08', s => { s.params.plates = s.params.plates.slice(0, 2); }, /≥3 期/],
