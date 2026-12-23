@@ -109,8 +109,9 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertIn("素材可行性预检", script)
         self.assertIn("不能只写“素材可能偏少”", script)
         self.assertIn("未经用户确认，不把高风险选题当作素材充足推进", script)
-        self.assertIn("视觉规划表", script)
-        self.assertIn("先对视觉规划表备池", footage)
+        self.assertIn("不出详细视觉规划表", script)
+        self.assertIn("正式视觉规划表等文案确认后、第 3 步素材开工前再出", script)
+        self.assertIn("先出视觉规划表，再对表备池", footage)
         self.assertIn("任一缺口不等第 4 步", footage)
         self.assertIn("照片慢推、示意图和数据卡不计动态实拍", footage)
         self.assertIn("规划段落有缺口或秒数差额未补足、或未经用户确认接受处理方案，本步不算完成", footage)
@@ -118,6 +119,29 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertIn("确切不足就扩搜通用，不停工", footage)
         self.assertIn("不冒充具体事件", footage)
         self.assertIn("数据卡、示意、地图、文件按叙事选用", footage)
+        # 视觉规划五条标准与占比口径
+        for token in ["每拍画面证明配音", "讲哪年用哪年的图", "65–70%",
+                      "场景全局分布", "示意不连排", "每段有着落"]:
+            self.assertIn(token, footage)
+        storyboard = STEPS[3].read_text(encoding="utf-8")
+        self.assertIn("硬下限 50%", storyboard)
+        self.assertIn("中文 900、英文 500", storyboard)
+        # 矛盾防回潮：定位、权利、文件版式、角标、包枚举、高亮块
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertIn("字幕新闻为主 + 风格包", skill)
+        self.assertNotIn("只做剪辑纪实·字幕新闻", skill)
+        self.assertIn("Copernicus Sentinel", footage)
+        self.assertNotIn("OFL 素材", footage)
+        self.assertNotIn("页旁重排大黄块", footage)
+        components = (ROOT / "docs" / "COMPONENTS.md").read_text(encoding="utf-8")
+        contract = (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
+        self.assertIn("不加英文重复", components)
+        self.assertNotIn("主题英文小 caps", components)
+        self.assertIn("satellite-briefing", components + contract +
+                      (ROOT / "docs" / "PACKS.md").read_text(encoding="utf-8"))
+        for text in [script, storyboard]:
+            self.assertNotIn("关键词黄块", text)
+            self.assertIn("高亮块（颜色读包", text)
 
     def test_usage_accounting_has_generic_rule_and_muse_adapter(self):
         skill = SKILL.read_text(encoding="utf-8")
