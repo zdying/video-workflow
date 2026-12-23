@@ -64,11 +64,13 @@ test('客串效果：未声明报错，声明后计入限额，超额报错', ()
 });
 
 test('原生效果：所属包与继承变体包可用，异包报错；未登记效果报错', () => {
-  const shot = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'B01' } }];
-  assert.deepEqual(checkEffectCompat(shot, PACKS['caption-news']), []);
-  assert.deepEqual(checkEffectCompat(shot, PACKS['aurora-night']), []);
+  const nativeEffect = { id: 'NATIVE1', nameZh: '原生示例', compat: 'native', pack: 'caption-news', shotTypes: [] };
+  const effects = [...EFFECTS, nativeEffect];
+  const shot = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'NATIVE1' } }];
+  assert.deepEqual(checkEffectCompat(shot, PACKS['caption-news'], effects), []);
+  assert.deepEqual(checkEffectCompat(shot, PACKS['aurora-night'], effects), []);
   const foreign = { ...PACKS['aurora-night'], id: 'other-pack', inherits: [] };
-  assert.match(checkEffectCompat(shot, foreign).join('\n'), /原生效果/);
+  assert.match(checkEffectCompat(shot, foreign, effects).join('\n'), /原生效果/);
   const unknown = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'Z99' } }];
   assert.match(checkEffectCompat(unknown, PACKS['caption-news']).join('\n'), /未在效果登记表登记/);
   const bareGuest = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { guest: true } }];
@@ -150,20 +152,33 @@ test('引擎选包：默认 caption-news，look 兼容映射，未知包抛错',
   assert.throws(() => createEngine(mockCanvas(), engineFilm({ look: 'neon' })), /未知 look/);
 });
 
-test('卫星简报包：独立语法（转录条字幕/扫描转场/灰度调色），look 兼容映射', () => {
+test('卫星简报包：画面语法独立、字幕全账号统一大字幕，look 兼容映射', () => {
   const r = resolvePack({ pack: 'satellite-briefing' });
   assert.equal(r.packId, 'satellite-briefing');
   assert.equal(r.lookName, 'satellite-briefing');
   assert.equal(resolvePack({ look: 'satellite-briefing' }).packId, 'satellite-briefing');
-  assert.equal(r.pack.caption.form, 'transcript-strip');
+  // 字幕统一：形态、字号版式、入场高亮参数与字幕新闻一致，只换皮肤色
+  const base = PACKS['caption-news'].caption;
+  assert.equal(r.pack.caption.form, 'chunk-card');
+  for (const k of ['chunkStagger', 'chunkIn', 'scaleFrom', 'highlightWipe', 'highlightDelay',
+    'enDelay', 'enFade', 'leadIn', 'holdAfter', 'zhSize', 'enSize', 'x', 'zhY', 'enY',
+    'maxLineWidth', 'minFit', 'chunkGap', 'keywordGap', 'keywordPad']) {
+    assert.equal(r.pack.caption.params[k], base.params[k], `字幕参数 ${k} 应与字幕新闻一致`);
+  }
+  assert.notEqual(r.pack.caption.params.honey, base.params.honey); // 高亮读包皮肤色
+  // 字幕校验阈值全包一致，不放宽语块/字数
+  assert.equal(r.pack.validation.limits.minChunks, PACKS['caption-news'].validation.limits.minChunks);
+  assert.equal(r.pack.validation.limits.maxChunks, PACKS['caption-news'].validation.limits.maxChunks);
+  assert.equal(r.pack.validation.limits.maxZhChars, PACKS['caption-news'].validation.limits.maxZhChars);
   assert.ok(r.pack.transitions.includes('scanSwap'));
   assert.ok(r.pack.transitions.includes('whipPan'));
   assert.ok(!r.pack.transitions.includes('bandWipe'));
   assert.deepEqual(r.pack.inherits, []);
-  // 转录条字幕是卫星包原生效果，字幕新闻包不得引用
-  const shot = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'transcript-strip' } }];
-  assert.deepEqual(checkEffectCompat(shot, PACKS['satellite-briefing']), []);
-  assert.match(checkEffectCompat(shot, PACKS['caption-news']).join('\n'), /原生效果/);
+  // 语块字幕 B01 全包通用；转录条已删，引用按未登记报错
+  const b01 = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'B01' } }];
+  assert.deepEqual(checkEffectCompat(b01, PACKS['satellite-briefing']), []);
+  const strip = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'transcript-strip' } }];
+  assert.match(checkEffectCompat(strip, PACKS['satellite-briefing']).join('\n'), /未在效果登记表登记/);
   const engine = createEngine(mockCanvas(), engineFilm({ pack: 'satellite-briefing' }), { autoRedraw: false });
   assert.equal(engine.pack, 'satellite-briefing');
 });
