@@ -1,4 +1,4 @@
-// tests/effects.test.mjs — 第一批 + 第二批共 32 条效果（node --test）
+// tests/effects.test.mjs — 第一批 + 第二批 + 卫星简报共 38 条效果（node --test）
 // 每条：登记已实现、合法参数校验通过、非法参数被拦、双包可渲染、
 // 声音事件在包白名单内。规范见 docs/PACKS.md，参数口径见 lib/packs.mjs 登记表。
 import test from 'node:test';
@@ -43,10 +43,17 @@ export const VALID_SHOTS = {
   G04: { id: 's', a: 0, b: 5, type: 'effect', asset: 'a.jpg', ...SRC, params: { effect: 'G04', guest: true, guestReason: '档案画面细节指认', marks: [{ focus: [.4, .55], radius: .15, label: '膝盖' }, { focus: [.72, .62], radius: .12, label: '脚踝' }] } },
   B06: { id: 's', a: 0, b: 5, type: 'effect', asset: 'a.jpg', ...SRC, params: { effect: 'B06', guest: true, guestReason: '海报化标题插入', title: '第一根钢', en: 'FIRST STEEL', date: '1930.3.17' } },
   I02: { id: 's', a: 0, b: 5, type: 'effect', asset: 'frames/city', ...SRC, params: { effect: 'I02', frames: 900, speed: 12, blend: 12, label: '车流成河' } },
+  // 卫星简报厂线
+  E06: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E06', date: '2018-08-21', scaleKm: 100, scalePx: 274, altitudeKm: 705, grade: 'mixed', colorReturn: { focus: [.72, .4], radius: .24 }, focus: [.62, .5], reticle: { focus: [.72, .4], label: '北咸海' }, outline: { points: [[.55, .3], [.8, .28], [.84, .6], [.58, .72]], label: '1960 年岸线', labelAt: [.1, .8], dash: true }, labels: [{ at: [.18, .3], text: '盐漠', leaderTo: [.6, .55] }], reading: { label: '剩余水面', value: 7, unit: '%', note: 'Landsat 实测' } } },
+  E07: { id: 's', a: 0, b: 5, type: 'effect', ...SRC, params: { effect: 'E07', before: { asset: 'a.jpg', date: '2000' }, after: { asset: 'b.jpg', date: '2018' }, mode: 'scan', scaleKm: 100, reading: { label: '东盆地', value: 0, unit: '%', note: '2014 年干涸' } } },
+  E08: { id: 's', a: 0, b: 6, type: 'effect', ...SRC, params: { effect: 'E08', plates: [{ asset: 'a.jpg', date: '2000', value: 26 }, { asset: 'b.jpg', date: '2006', value: 17 }, { asset: 'c.jpg', date: '2014', value: 10 }, { asset: 'd.jpg', date: '2018', value: 8 }], scaleKm: 100, rings: [{ points: [[.55, .3], [.8, .28], [.84, .6], [.58, .72]], date: '2000' }], reading: { label: '水面', unit: '%', note: 'MODIS 实测' } } },
+  E09: { id: 's', a: 0, b: 5, type: 'effect', ...SRC, params: { effect: 'E09', plates: [{ asset: 'a.jpg', altitudeKm: 3800 }, { asset: 'b.jpg', altitudeKm: 600 }, { asset: 'c.jpg', altitudeKm: 90 }], direction: 'dive', focus: [.62, .5], reticle: { label: '咸海' } } },
+  E10: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E10', date: '2018', scaleKm: 100, from: { at: [.3, .62], label: '穆伊纳克旧港' }, to: { at: [.72, .42], label: '今日水面' }, distanceKm: 95, tickKm: 10 } },
+  E11: { id: 's', a: 0, b: 5, type: 'effect', asset: 'sat.jpg', ...SRC, params: { effect: 'E11', date: '2018', scaleKm: 100, claim: { label: '咸海', note: '地图上仍标注为海', polygon: [[.52, .26], [.82, .24], [.86, .62], [.56, .76]] }, reading: { label: '剩余', value: 7, unit: '%', note: '影像测量' } } },
 };
 
-test('两批 32 条全部登记为已实现，客串分级正确', () => {
-  assert.equal(EFFECT_IDS.length, 32);
+test('三批 38 条全部登记为已实现，客串分级正确', () => {
+  assert.equal(EFFECT_IDS.length, 38);
   const GUEST = new Set(['D03', 'G04', 'B06']);
   for (const id of EFFECT_IDS) {
     const e = EFFECTS.find(x => x.id === id);
@@ -117,6 +124,14 @@ test('非法参数被拦（逐条）', () => {
     ['D03', s => { s.params.marks = []; }, /marks 不能为空/],
     ['G04', s => { s.params.marks[0].focus = [1.4, .5]; }, /focus/],
     ['B06', s => { s.params.title = '一二三四五六七'; }, /2–6 字/],
+    ['E06', s => { delete s.params.date; }, /date 缺失/],
+    ['E06', s => { s.params.grade = 'neon'; }, /grade/],
+    ['E07', s => { delete s.params.after.asset; }, /after\.asset/],
+    ['E08', s => { s.params.plates = s.params.plates.slice(0, 2); }, /≥3 期/],
+    ['E08', s => { s.params.plates[1].date = '1999'; }, /同向/],
+    ['E09', s => { s.params.plates[1].altitudeKm = 9000; }, /单调/],
+    ['E10', s => { s.params.tickKm = 200; }, /tickKm/],
+    ['E11', s => { s.params.claim.polygon = [[.1, .1], [.2, .2]]; }, /≥3 个点/],
     ['I02', s => { s.params.speed = 200; }, /speed/],
     ['I02', s => { s.params.blend = 1; }, /blend/],
     ['I02', s => { delete s.asset; }, /asset 缺失/],
@@ -161,9 +176,10 @@ function mockCanvas() {
   return { canvas, calls };
 }
 
-test('每条效果双包可渲染且有文字/图形上屏', () => {
+test('每条效果三包可渲染且有文字/图形上屏（J03 色带转场不在卫星包转场集，跳过该包）', () => {
   for (const id of EFFECT_IDS) {
-    for (const pack of ['caption-news', 'aurora-night']) {
+    for (const pack of ['caption-news', 'aurora-night', 'satellite-briefing']) {
+      if (id === 'J03' && pack === 'satellite-briefing') continue;
       const shot = structuredClone(VALID_SHOTS[id]);
       const film = { version: 1, meta: {
         titleZh: '示例标题', titleEn: 'EXAMPLE', bugZh: '示例新闻', bugTopicZh: '示例',
@@ -194,7 +210,7 @@ test('type:effect 引用未知编号渲染抛错（不静默黑帧）', () => {
   const { canvas } = mockCanvas();
   const engine = createEngine(canvas, film, { autoRedraw: false });
   assert.throws(() => engine.render(1), /不是 type:effect 可引用效果/);
-  assert.ok(EFFECT_SHOT_IDS.length === 29);
+  assert.ok(EFFECT_SHOT_IDS.length === 35);
 });
 
 test('K09 cue 类型表与包白名单同口径', () => {

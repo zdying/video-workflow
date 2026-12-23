@@ -25,9 +25,16 @@ Node 校验共用同一份。
 - `caption-news`（字幕新闻，默认包）：账本 tokens（`ledger`）、语块字幕卡形态。
 - `aurora-night`（深蓝星尘，变体包）：继承 `caption-news` 全部语法，
   只换 tokens；须显式选用，不作默认。
+- `satellite-briefing`（卫星简报，独立包）：真实卫星/航拍影像为地面，
+  分析层灰度（保留约五分之一色度）、发丝线测量标注、单暖强调色、
+  主张层第二色；字幕为左下转录条（2px 白线、渐隐暗板、中文上英文下
+  各一行，无语块、无关键词高亮）；转场集 hardCut/scanSwap（软扫描
+  前锋换图）/whipPan（甩镜）/punchIn/mask；校验阈值按测量镜头放宽
+  （单镜 ≤10s、字幕单语块、动态实拍占比不设下限）。与字幕新闻语法
+  冲突明显，故独立成包，不继承。
 
 选包：工程 `meta.pack` 写包 id。不写 `pack` 时按旧 `meta.look` 兼容映射
-（`ledger`→`caption-news`、`aurora-night`→`aurora-night`）；都不写用默认包。
+（`ledger`→`caption-news`、`aurora-night`→`aurora-night`、`satellite-briefing`→`satellite-briefing`）；都不写用默认包。
 `pack` 与 `look` 同时写且不一致、未知包、未知 look，一律报错，不回退默认。
 引擎 `opts.pack`/`opts.look` 同口径覆盖 meta。`engine.pack` 为当前包 id，
 `engine.look` 为当前包 tokens 名（兼容旧读法）。
@@ -83,3 +90,20 @@ A05/L02/C06/C07/C10/D06/E05/F04/H05/K04/K09/D03/G04/B06/I02，
 `TRANSITIONS`、`LOOKS`、`VISUAL_PARAMS`（引擎侧）、`VALIDATION_LIMITS`、
 `BANNED_SOUND_TOKENS`、`ALLOWED_EVENT_TYPES`（校验侧）。新代码读包，
 不新增全局写死参数。
+
+## 卫星简报效果（E06–E11）
+
+通用登记、皮肤读包：同一参数在字幕新闻包下换账本皮肤，在卫星包下
+为灰度分析层 + 发丝标注。参数口径以 `lib/packs.mjs` 登记表为准。
+
+| 编号 | 效果 | 要点 |
+|---|---|---|
+| E06 | 卫星影像全屏测量 | 全屏影像板 + 轮廓/锁定框/引线标签/单读数；`grade: color\|grey\|mixed`，mixed 为灰底 + 圆形彩色回来 |
+| E07 | 今昔对照扫描换图 | 同网格两期影像，`mode: scan\|slider\|split`；scan 为软扫描前锋（forward 北→南、rewind 南→北），不用溶解 |
+| E08 | 时间序列逐年推进 | ≥3 期同网格影像锁定框内逐期扫描换图，年份大字、读数逐期插值、旧岸线轮廓累积 |
+| E09 | 轨道俯冲与拉回 | 嵌套影像板对数高度插值，高度读数与比例尺同相机；`direction: dive\|pullback` |
+| E10 | 测距线 | 两点间带刻度发丝线生长，距离读数滚动；距离须实测 |
+| E11 | 地图对照片 | 主张层（印刷地图多边形 + 经纬网）被扫描条撕开，露出真实影像，地名留地表 |
+
+卫星测量镜头同板跨期/跨镜是测量本身，不计素材复用上限；其余镜头
+复用规则不变。影像来源与禁源见 `steps/03-素材.md`。

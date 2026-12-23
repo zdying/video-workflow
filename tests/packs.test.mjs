@@ -149,3 +149,21 @@ test('引擎选包：默认 caption-news，look 兼容映射，未知包抛错',
   assert.throws(() => createEngine(mockCanvas(), engineFilm({ pack: 'nope' })), /未知风格包/);
   assert.throws(() => createEngine(mockCanvas(), engineFilm({ look: 'neon' })), /未知 look/);
 });
+
+test('卫星简报包：独立语法（转录条字幕/扫描转场/灰度调色），look 兼容映射', () => {
+  const r = resolvePack({ pack: 'satellite-briefing' });
+  assert.equal(r.packId, 'satellite-briefing');
+  assert.equal(r.lookName, 'satellite-briefing');
+  assert.equal(resolvePack({ look: 'satellite-briefing' }).packId, 'satellite-briefing');
+  assert.equal(r.pack.caption.form, 'transcript-strip');
+  assert.ok(r.pack.transitions.includes('scanSwap'));
+  assert.ok(r.pack.transitions.includes('whipPan'));
+  assert.ok(!r.pack.transitions.includes('bandWipe'));
+  assert.deepEqual(r.pack.inherits, []);
+  // 转录条字幕是卫星包原生效果，字幕新闻包不得引用
+  const shot = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'transcript-strip' } }];
+  assert.deepEqual(checkEffectCompat(shot, PACKS['satellite-briefing']), []);
+  assert.match(checkEffectCompat(shot, PACKS['caption-news']).join('\n'), /原生效果/);
+  const engine = createEngine(mockCanvas(), engineFilm({ pack: 'satellite-briefing' }), { autoRedraw: false });
+  assert.equal(engine.pack, 'satellite-briefing');
+});
