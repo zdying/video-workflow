@@ -443,17 +443,18 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   expectInvalid(dupSource, /重复同一来源/, 'source 与 credit 重复');
   const noSource = validFilm(); delete noSource.shots[3].source;
   expectInvalid(noSource, /source/, '数据镜头缺 source');
-  // 素材重复 >3 处
+  // 素材重复 >2 处
   const dup = validFilm();
   dup.meta.dur = 24;
-  dup.shots = [0, 3, 6, 9].map((a, i) => ({
+  dup.shots = [0, 3, 6].map((a, i) => ({
     id: `s${i + 1}`, a, b: a + 3, type: 'footage', asset: 'assets/same',
     credit: 'NASA · 公共领域', params: { srcRange: [i * 10, i * 10 + 3] },
   })).concat([
-    { id: 's5', a: 12, b: 18, type: 'footage', asset: 'assets/other', credit: 'NASA · 公共领域' },
+    { id: 's4', a: 9, b: 12, type: 'footage', asset: 'assets/other', credit: 'NASA · 公共领域' },
+    { id: 's5', a: 12, b: 18, type: 'footage', asset: 'assets/other2', credit: 'NASA · 公共领域' },
     { id: 's6', a: 18, b: 24, type: 'ledger', source: 'NASA' },
   ]);
-  expectInvalid(dup, /使用 4 处/, '素材重复超 3 处');
+  expectInvalid(dup, /使用 3 处/, '素材重复超 2 处');
   // footage 复用同源时间段 / 未标源时间段
   const sameSeg = validFilm();
   sameSeg.shots[1].asset = 'assets/moon';
