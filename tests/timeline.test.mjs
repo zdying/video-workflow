@@ -264,8 +264,11 @@ test('asr 预期形：整行 clause 锚词为登记误听形时 en 写正确原�
   assert.ok(lib.captionTimingErrors(caps, words).some(e => e.includes('词不对应')),
     '未登记 asr 预期时误听形应报错');
   assert.deepEqual(
-    lib.captionTimingErrors(caps, words, { asrLines: { L01: 'Lies leak Vostock.' } }), [],
-    '登记 asr 预期且整行锚定时应放行');
+    lib.captionTimingErrors(caps, words, {
+      asrLines: { L01: 'Lies leak Vostock.' },
+      lineTexts: { L01: 'It lies Lake Vostok.' },
+    }), [],
+    '登记 asr 预期且 en 为配音原文连续段时应放行（分句 clause 同样适用）');
 });
 
 test('连续口播封顶停留属例外：下一句紧跟时不报停留不足', { skip }, () => {

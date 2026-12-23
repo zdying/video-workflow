@@ -431,6 +431,8 @@ def timeline_bridge(film, words, starts, lines=None):
             "shots": film.get("shots") or [],
             "asrLines": {ln["id"]: ln["asr"] for ln in (lines or [])
                          if isinstance(ln, dict) and ln.get("id") and ln.get("asr")},
+            "lineTexts": {ln["id"]: ln["text"] for ln in (lines or [])
+                          if isinstance(ln, dict) and ln.get("id") and ln.get("text")},
         },
     }
     script = (
