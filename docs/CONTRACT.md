@@ -25,7 +25,7 @@
 - `audio/lines.json`：配音行 `[{id,voice,speed,text,asr?}]`（英文缺省音色/语速/语言见 `steps/02-配音.md`「音色与生成」）。
 - `audio/vo/`：`<id>.wav`、`dur.json`、`words.json`（`{lineId:[[word,start,end],...]}`）、`voice-manifest.json`（自签哈希绑定，`cn.py voice` 写）。旧工程缺 manifest 先跑 `cn.py voice`（复用 wav 重跑 ASR）。
 - `assets/`：预处理后的帧序列/图片；`raw/` 原始素材不进技能。params 内素材引用与顶层 asset 同查存在。
-- `SEGMENTS.md`：第 3 步逐支登记扫描图、可用/禁用段、计划用途与裁切限制。`segments.json`：第 4 步精确选段清单 `{version:1,fps,size,segments:[{id,shot,source,in,dur,range?,forbidden?,crop?,out,speed?,upscaleLimit?,note?}]}`；`cn.py segments` 据此切 `frames/<id>/f_*.jpg` 并写 `out/segments-report.json`，validate 核清单与帧数/镜头一致。
+- `SEGMENTS.md`：第 3 步逐支登记扫描图、可用/禁用段、计划用途、裁切限制与所属场景组，文末按 `SCRIPT.md` 视觉规划表逐段对账主选/备选与缺口。`segments.json`：第 4 步精确选段清单 `{version:1,fps,size,segments:[{id,shot,source,in,dur,range?,forbidden?,crop?,out,speed?,upscaleLimit?,note?}]}`；`cn.py segments` 据此切 `frames/<id>/f_*.jpg` 并写 `out/segments-report.json`，validate 核清单与帧数/镜头一致。
 - `custom.js`（可选）：`export function register(registerShot)` 注册定制镜头；选题 kind 只在此注册。未注册 kind 画可见报错面板，不静默黑帧。
 - `index.html` + `main.js`：加载 film.compiled.json 与共享库，暴露 `window.DUR/render/READY/EV/TEXTS`（页面契约）。分段契约 `?t0=&t1=`。
 - `build.sh`：一条命令构建（调用技能 tools/cn.py）；交付另含 `SCRIPT.md`、`TREATMENT.md`、`FACTS.md`、`CREDITS`、`SOURCES.md`、`SEGMENTS.md`、`segments.json`。
