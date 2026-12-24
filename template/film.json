@@ -17,49 +17,6 @@
   "width": 1920,
   "height": 1080
  },
- "theme": {
-  "_comment": "主题配置整份副本：新建影片时从全局默认复制到这里，渲染/校验只读这份，直接改这里（字号/间距/坐标/颜色）。改全局默认改技能 lib/packs.mjs，只影响以后新建的片；删掉整个 theme 则回退当前风格包默认。字段须完整，缺字段/类型错校验报错。",
-  "caption": {
-   "chunkStagger": 0.22,
-   "chunkIn": 0.38,
-   "scaleFrom": 1.12,
-   "chunkEase": "easeOutCubic",
-   "overshoot": 0,
-   "highlightWipe": 0.3,
-   "highlightDelay": 0.3,
-   "enDelay": 0.1,
-   "enFade": 0.4,
-   "leadIn": 0.2,
-   "holdAfter": 0.4,
-   "zhSize": 88,
-   "enSize": 44,
-   "x": 120,
-   "zhY": 948,
-   "enY": 1014,
-   "maxLineWidth": 1680,
-   "minFit": 0.82,
-   "chunkGap": 10,
-   "keywordGap": 10,
-   "keywordPad": 10,
-   "shadowBlur": 20,
-   "shadowOffsetY": 4,
-   "shadowColor": "rgba(0,0,0,.6)",
-   "enShadowBlur": 12,
-   "enShadowColor": "rgba(0,0,0,.7)",
-   "honey": "#FFC21A",
-   "ivory": "#F7F5EF",
-   "ink": "#0E0E0C",
-   "red": "#FF4A3D",
-   "grey": "#8D8B83",
-   "panel": "#151512",
-   "barDim": "#5E5C55"
-  },
-  "colors": {
-   "dim": "rgba(247,245,239,.74)",
-   "rule": "rgba(255,255,255,.045)",
-   "margin": "rgba(255,74,61,.38)"
-  }
- },
  "shots": [
   {
    "_comment": "hook：最大数字第4帧落地；背景为真实实拍帧序列；hook 英文行与首条字幕同屏重叠，模板不写 params.en，英文只由字幕 C01 承担。",

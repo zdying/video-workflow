@@ -60,16 +60,22 @@ class TestDiffRedo(unittest.TestCase):
         self.assertEqual(todo, ["只重渲字幕（仅标点/高亮变化）"])
 
     def test_theme_and_cover_and_asset_rules(self):
-        base = {"theme": {"caption": {"enSize": 44}},
+        base = {"theme": {"caption": {"enSize": 44, "chunkGap": 10},
+                          "colors": {"dim": "rgba(247,245,239,.74)"}},
                 "cover": {"ratio34": {"cropScale": 1}},
                 "shots": [{"id": "S02", "params": {"asset": "a.jpg"}}]}
         new = copy.deepcopy(base)
         new["theme"]["caption"]["enSize"] = 48
+        new["theme"]["caption"]["chunkGap"] = 14
+        new["theme"]["colors"]["dim"] = "rgba(255,0,0,.74)"
         new["cover"]["ratio34"]["cropScale"] = 1.2
         new["shots"][0]["params"]["asset"] = "b.jpg"
         changes, todo = editor.build_changes(base, new)
-        self.assertEqual(len(changes), 3)
-        self.assertIn("英文字号 44 → 48", [c["description"] for c in changes])
+        self.assertEqual(len(changes), 5)
+        descs = [c["description"] for c in changes]
+        self.assertIn("英文字号 44 → 48", descs)
+        self.assertIn("分句间距 10 → 14", descs)
+        self.assertTrue(any(d.startswith("次级文字色") for d in descs), descs)
         self.assertIn("只重产封面", todo)
         self.assertTrue(any("权利" in t for t in todo))
 

@@ -33,7 +33,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **封面**：`drawCover` 产出封面帧，规则见第 4 步「首页即封面」；`meta.cover.overlayTitle=true` 仅供旧工程显式兼容叠加，默认关。
 - **角标**：栏目短名高亮块（`meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh`，缺省 `meta.titleZh`），不加英文重复。
 
-字幕参数由包 `caption.params` 供，数值见第 4 步「字幕参数」；阴影单层不叠绘，高亮字在高亮块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
+字幕参数默认只在包 `caption.params`，建片整份复制进 `film.theme` 后以片内副本为准，数值见第 4 步「字幕参数」；阴影单层不叠绘，高亮字在高亮块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
 
 ## lib/timeline.mjs（Node 纯逻辑）
 

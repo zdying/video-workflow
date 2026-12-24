@@ -62,7 +62,7 @@ def strip_comments(obj):
 
 def default_theme(skill, meta):
     """无 theme 的工程：复制当前风格包默认整份（node 读 lib/packs.mjs，
-    失败回退 template/film.json 的 theme 副本）。"""
+    唯一来源；读不到直接报错，不回退模板副本）。"""
     script = (
         "import {resolvePack, defaultTheme} from './lib/packs.mjs';"
         f"const meta={json.dumps(meta or {}, ensure_ascii=False)};"
@@ -70,14 +70,11 @@ def default_theme(skill, meta):
         "if(r.error){console.error(r.error);process.exit(1)}"
         "console.log(JSON.stringify(defaultTheme(r.pack)))"
     )
-    try:
-        r = subprocess.run(["node", "--input-type=module", "-e", script],
-                           cwd=skill, capture_output=True, text=True, timeout=30)
-        if r.returncode == 0:
-            return json.loads(r.stdout.strip().splitlines()[-1])
-    except Exception:
-        pass
-    return strip_comments(load_json(Path(skill) / "template" / "film.json")["theme"])
+    r = subprocess.run(["node", "--input-type=module", "-e", script],
+                       cwd=skill, capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        raise RuntimeError(f"读主题默认失败（lib/packs.mjs）：{r.stderr.strip()[-300:]}")
+    return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 def caption_timing(proj, film):
@@ -300,7 +297,9 @@ def prepare_editor(proj, skill):
 # ---------------------------------------------------------------- diff 与待重做
 
 THEME_LABELS = {
-    "zhSize": "中文字号", "enSize": "英文字号", "keywordGap": "高亮间距",
+    "zhSize": "中文字号", "enSize": "英文字号", "chunkGap": "分句间距",
+    "keywordGap": "高亮间距", "dim": "次级文字色", "rule": "规则线色",
+    "margin": "边距色",
     "keywordPad": "高亮内边距", "x": "字幕左边距", "zhY": "中文字幕位置",
     "enY": "英文字幕位置", "honey": "高亮色", "ivory": "中文字色", "ink": "高亮字色",
 }
@@ -340,7 +339,7 @@ def fmt_value(v):
 
 def describe(change):
     path, ov, nv = change["path"], change["oldValue"], change["newValue"]
-    m = re.match(r"^theme\.caption\.(\w+)$", path)
+    m = re.match(r"^theme\.(?:caption|colors)\.(\w+)$", path)
     if m:
         return f"{THEME_LABELS.get(m.group(1), m.group(1))} {fmt_value(ov)} → {fmt_value(nv)}"
     m = re.match(r"^captions\[(\d+)\]\.(zh|en)$", path)

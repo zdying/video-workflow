@@ -21,6 +21,7 @@ const RATIOS = [
 const THEME_FIELDS = [
   { key: 'zhSize', label: '中文字号', min: 40, max: 140, step: 1 },
   { key: 'enSize', label: '英文字号', min: 20, max: 90, step: 1 },
+  { key: 'chunkGap', label: '分句间距', min: 0, max: 80, step: 1 },
   { key: 'keywordGap', label: '高亮间距', min: 0, max: 80, step: 1 },
   { key: 'keywordPad', label: '高亮内边距', min: 0, max: 40, step: 1 },
   { key: 'x', label: '字幕左边距', min: 0, max: 480, step: 2 },
@@ -31,6 +32,23 @@ const THEME_COLORS = [
   { key: 'honey', label: '高亮色' }, { key: 'ivory', label: '中文字色' },
   { key: 'ink', label: '高亮字色' },
 ];
+// theme.colors 三色是 rgba 字符串：颜色选择器只改 RGB，保留原 alpha
+const THEME_GROUP_COLORS = [
+  { key: 'dim', label: '次级文字色' }, { key: 'rule', label: '规则线色' },
+  { key: 'margin', label: '边距色' },
+];
+const parseRgba = (v) => {
+  const m = String(v || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/);
+  if (m) return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+  const h = String(v || '').match(/^#([0-9a-f]{6})$/i);
+  if (h) return { r: parseInt(h[1].slice(0, 2), 16), g: parseInt(h[1].slice(2, 4), 16),
+                  b: parseInt(h[1].slice(4, 6), 16), a: 1 };
+  return { r: 0, g: 0, b: 0, a: 1 };
+};
+const rgbaHex = (v) => { const { r, g, b } = parseRgba(v);
+  return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join(''); };
+const withRgb = (v, hex) => { const { a } = parseRgba(v); const n = parseRgba(hex);
+  return `rgba(${n.r},${n.g},${n.b},${a})`; };
 const TABS = [['captions', '字幕'], ['theme', '主题'], ['cover', '封面'], ['shot', '镜头']];
 
 // ---------- 字幕 zh：输入框直接写 {} 标高亮（可多个），列表/预览渲染时不显示花括号 ----------
@@ -61,10 +79,10 @@ const fmtVal = (v) => {
   return v == null ? '（空）' : JSON.stringify(v);
 };
 const FIELD_LABEL = Object.fromEntries(
-  [...THEME_FIELDS, ...THEME_COLORS].map((f) => [f.key, f.label]));
+  [...THEME_FIELDS, ...THEME_COLORS, ...THEME_GROUP_COLORS].map((f) => [f.key, f.label]));
 function describe(c) {
   let m;
-  if ((m = c.path.match(/^theme\.caption\.(\w+)$/)))
+  if ((m = c.path.match(/^theme\.(?:caption|colors)\.(\w+)$/)))
     return `${FIELD_LABEL[m[1]] || m[1]} ${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
   if ((m = c.path.match(/^captions\[(\d+)\]\.(zh|en)$/)))
     return `第 ${+m[1] + 1} 条字幕${m[2] === 'zh' ? '中文' : '英文'}改了：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
@@ -289,6 +307,9 @@ function themeHTML() {
     ${THEME_COLORS.map((c) => `<div class="slider-row"><label>${c.label}</label>
       <input type="color" data-color="${c.key}" value="${esc(cap[c.key] || '#000000')}" aria-label="${c.label}">
       <span class="mono dim">${esc(cap[c.key] || '')}</span></div>`).join('')}
+    ${THEME_GROUP_COLORS.map((c) => `<div class="slider-row"><label>${c.label}</label>
+      <input type="color" data-theme-color="${c.key}" value="${rgbaHex(project.theme.colors?.[c.key])}" aria-label="${c.label}">
+      <span class="mono dim">${esc(project.theme.colors?.[c.key] || '')}</span></div>`).join('')}
     <p class="note">改的是这支片自己的主题副本，不影响以后新建的片。</p></div>`;
 }
 function coverHTML() {
@@ -641,6 +662,12 @@ function bindEvents() {
       const key = el.dataset.color;
       update(`theme-${key}`, (d) => { d.theme.caption[key] = el.value.toUpperCase(); });
       el.nextElementSibling.textContent = el.value.toUpperCase();
+    } else if (el.dataset.themeColor) {
+      const key = el.dataset.themeColor;
+      update(`theme-colors-${key}`, (d) => {
+        d.theme.colors[key] = withRgb(d.theme.colors[key], el.value);
+      });
+      el.nextElementSibling.textContent = project.theme.colors[key];
     } else if (el.dataset.param) {
       const key = el.dataset.param;
       const orig = project.shots[shotIndex].params[key];

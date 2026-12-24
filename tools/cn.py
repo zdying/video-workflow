@@ -603,6 +603,22 @@ def write_back_compiled(proj, result):
 
 
 # ---------------------------------------------------------------- new
+def default_theme(meta):
+    """主题默认整份副本：唯一来源 lib/packs.mjs（包 caption.params + THEME_COLORS）。"""
+    script = (
+        "import {resolvePack, defaultTheme} from './lib/packs.mjs';"
+        f"const meta={json.dumps(meta or {}, ensure_ascii=False)};"
+        "const r=resolvePack(meta,{});"
+        "if(r.error){console.error(r.error);process.exit(1)}"
+        "console.log(JSON.stringify(defaultTheme(r.pack)))"
+    )
+    r = subprocess.run(["node", "--input-type=module", "-e", script],
+                       cwd=SKILL, capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        raise StepError("new", f"读主题默认失败（lib/packs.mjs）：{r.stderr.strip()[-300:]}")
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
 def cmd_new(dest):
     dest = Path(dest).expanduser()
     if dest.exists() and any(dest.iterdir()):
@@ -611,6 +627,17 @@ def cmd_new(dest):
     if not tpl.exists():
         raise StepError("new", f"模板不存在: {tpl}")
     shutil.copytree(tpl, dest, dirs_exist_ok=True)
+    # 模板不存 theme 副本：建片时从 packs 默认整份注入，之后片内副本权威
+    film_path = dest / "film.json"
+    film = json.loads(film_path.read_text(encoding="utf-8"))
+    theme = {"_comment": "主题配置整份副本：cn.py new 时从 lib/packs.mjs 全局默认复制，"
+                         "渲染/校验只读这份，直接改这里（字号/间距/坐标/颜色）。"
+                         "改全局默认改 packs，只影响以后新建的片。字段须完整，缺字段/类型错校验报错。",
+             **default_theme(film.get("meta"))}
+    film = {k: v for k, v in film.items() if k != "theme"}
+    film = {k: v for item in film.items()
+            for k, v in ([item, ("theme", theme)] if item[0] == "meta" else [item])}
+    atomic_write_json(film_path, film)
     bs = dest / "build.sh"
     if bs.exists():
         bs.write_text(bs.read_text(encoding="utf-8").replace("__CN_SKILL__", str(SKILL)), encoding="utf-8")

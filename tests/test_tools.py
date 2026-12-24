@@ -149,6 +149,11 @@ class TestCnCli(unittest.TestCase):
             film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
             self.assertEqual((film["meta"]["width"], film["meta"]["height"], film["meta"]["fps"]),
                              (1920, 1080, 30))
+            # 主题默认单一来源 packs：模板不存副本，new 注入的与 packs 逐字段一致
+            tpl = json.loads((SKILL / "template/film.json").read_text(encoding="utf-8"))
+            self.assertNotIn("theme", tpl)
+            theme = {k: v for k, v in film["theme"].items() if k != "_comment"}
+            self.assertEqual(theme, cn.default_theme(film["meta"]))
 
     def test_template_with_voice_artifacts_validates(self):
         """模板原样 + 合法配音产物（wav/words/manifest）+ 占位帧文件，validate 必须通过。

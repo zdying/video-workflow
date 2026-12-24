@@ -12,7 +12,7 @@
 工程目录至少含：
 
 - `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,look?,dur,fps:30,width:1920,height:1080,cover?}, voice:{starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`
-  - `theme`：主题配置整份副本（新建影片时从全局默认复制，含字幕参数全集与 dim/rule/margin 三色），渲染与校验只读副本、直接改副本；改全局默认改 `lib/packs.mjs`，只影响以后新建的片。无 theme 的旧工程回退当前包默认；theme 存在则须完整，缺字段/类型错/未知字段 validate 报错，不做合并补齐。
+  - `theme`：主题配置整份副本。全局默认只在 `lib/packs.mjs`（包 `caption.params` + `THEME_COLORS`），模板不存副本；`cn.py new` 建片时整份复制进 `film.json`，渲染与校验只读片内副本、直接改副本；改全局默认改 packs，只影响以后新建的片。无 theme 的旧工程回退当前包默认（编辑器打开时同样从 packs 复制）；theme 存在则须完整，缺字段/类型错/未知字段 validate 报错，不做合并补齐。
   - `meta.pack` 选风格包，非默认包须显式写；旧 `meta.look` 兼容映射。未知包/未知 look/pack 与 look 不一致报错。规范见 `docs/PACKS.md`。
   - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）。切点 a/b 在 0.5s 网格；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason` 且不超包限额。
   - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差 >0.15s 时 validate 报错，不回写覆盖）。zh 按标点分 1–3 语块（无标点整句一块）、`{关键词}` 标高亮且至少一个可多个。纯文字拍写 `textOnly:true`（无 clause 时停留仍 ≥1.8s，时码由编译/校验口径处理，见 timeline 实现）。
@@ -47,7 +47,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 - `lib/effects.mjs`：通用效果渲染（`createEffectRenderers(env)`，皮肤读包参数）、参数校验 `validateEffectParams`、声音事件 `effectSoundEvents`；参数非法 fail-closed。
 - `lib/caption-news.js`（浏览器 ES module）：导出 `PACKS`、`EFFECTS`、`resolvePack` 与兼容别名（恒为默认包）；`createEngine(canvas, film, opts)` 返回 `{render, texts, events, ready, preload, drawCover, components, helpers, duration, failedAssets, look, pack}`。film 须为编译产物，clause-only 抛错。组件名单以导出为准；内置 kind 只留通用 particleField/dataRows/colorCard，选题 kind 在各工程 custom.js。
 - `lib/timeline.mjs`（Node 纯逻辑）：导出 `validateFilm`（含包解析与效果兼容校验，`stats.pack` 为当前包）、`compileCaptions`、`captionTimingErrors`、`SHOT_TYPES` 与兼容别名。词时码接受元组与对象两种形状。
-- 字幕参数由包 `caption.params` 供，数值以 `steps/04-定调与分镜.md`「字幕参数」为准。
+- 字幕参数默认只在包 `caption.params`，建片时整份复制进 `film.theme`，片内副本权威；数值口径见 `steps/04-定调与分镜.md`「字幕参数」。
 
 ## 工具 CLI（tools/cn.py）
 
