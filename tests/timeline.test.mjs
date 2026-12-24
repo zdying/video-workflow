@@ -64,9 +64,9 @@ function validFilm() {
       { id: 's4', a: 9, b: 12, type: 'ledger', source: 'NASA · 1959' },
     ],
     captions: [
-      { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.3, t1: 4.3, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' },
-      { id: 'c2', clause: { line: 'L02', startWord: 0, endWord: 4 }, t0: 5.3, t1: 9.3, zh: '一九五九年|{月球三号}绕到背后', en: 'In 1959, Luna 3 swung behind it.' },
-      { id: 'c3', clause: { line: 'L03', startWord: 0, endWord: 4 }, t0: 9.5, t1: 11.5, zh: '人类第一次|看见{背面}', en: 'Humans saw the far side first.' },
+      { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.3, t1: 4.3, zh: '月球的另一面，{从不朝向}地球', en: 'The far side never faces Earth.' },
+      { id: 'c2', clause: { line: 'L02', startWord: 0, endWord: 4 }, t0: 5.3, t1: 9.3, zh: '一九五九年，{月球三号}绕到背后', en: 'In 1959, Luna 3 swung behind it.' },
+      { id: 'c3', clause: { line: 'L03', startWord: 0, endWord: 4 }, t0: 9.5, t1: 11.5, zh: '人类第一次，看见{背面}', en: 'Humans saw the far side first.' },
     ],
     music: { bpm: 120, instruments: ['marimba', 'electric_bass'], foley: [{ t: 0.5, type: 'rattle' }], thin: [[9, 10.5]] },
     voice: { starts: { L01: 0.5, L02: 5.5, L03: 9.7 } },
@@ -122,7 +122,7 @@ test('合法 film 通过校验', { skip }, () => {
 test('clause 形式字幕（无 t0/t1）合法', { skip }, () => {
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The far side never faces Earth.' },
   ];
   const r = lib.validateFilm(film);
   assert.equal(r.ok, true, `clause 字幕不应报错：${errText(r)}`);
@@ -180,7 +180,7 @@ test('字幕多关键词报错（每条至多一个高亮）', { skip }, () => {
 
 test('字幕时长 < 1.8 秒报错', { skip }, () => {
   const film = validFilm();
-  film.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 1.5, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' };
+  film.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 1.5, zh: '月球的另一面，{从不朝向}地球', en: 'The far side never faces Earth.' };
   expectInvalid(film, /1\.8|short|dwell|时长|停留|c1/i, '字幕时长过短');
 });
 
@@ -205,7 +205,7 @@ const asArray = (out) => (Array.isArray(out) ? out : out?.captions);
 test('compileCaptions：t0=首词-0.2，t1=末词+0.4', { skip }, () => {
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
   ];
   const caps = asArray(lib.compileCaptions(film, WORDS));
   assert.ok(Array.isArray(caps) && caps.length === 1, '应返回编译后字幕数组');
@@ -221,8 +221,8 @@ test('compileCaptions：t1 不越过下一条 t0，t0 不小于 0', { skip }, ()
   const film = validFilm();
   film.shots = []; // 隔离切点钳制，只测下一条 t0 封顶（钳制另有专测）
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
-    { id: 'c2', clause: { line: 'L02', startWord: 0, endWord: 2 }, zh: '它始终|{藏着}', en: 'It stays hidden' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
+    { id: 'c2', clause: { line: 'L02', startWord: 0, endWord: 2 }, zh: '它始终，{藏着}', en: 'It stays hidden' },
   ];
   const caps = asArray(lib.compileCaptions(film, WORDS));
   approx(caps[1].t0, 4.3, 'c2 t0（4.5-0.2）');
@@ -231,7 +231,7 @@ test('compileCaptions：t1 不越过下一条 t0，t0 不小于 0', { skip }, ()
 
   const early = validFilm();
   early.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球|{升起}', en: 'The Moon rises' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球，{升起}', en: 'The Moon rises' },
   ];
   const caps2 = asArray(lib.compileCaptions(early, { L01: [W('The', 0.1, 0.4), W('Moon', 0.4, 0.9)] }));
   approx(caps2[0].t0, 0, 't0 下限为 0');
@@ -240,7 +240,7 @@ test('compileCaptions：t1 不越过下一条 t0，t0 不小于 0', { skip }, ()
 test('captionTimingErrors：对齐无误，错位被检出', { skip }, () => {
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
   ];
   const good = asArray(lib.compileCaptions(film, WORDS));
   const goodErrs = lib.captionTimingErrors(good, { L01: WORDS.L01 });
@@ -259,7 +259,7 @@ test('captionTimingErrors：对齐无误，错位被检出', { skip }, () => {
 test('asr 预期形：整行 clause 锚词为登记误听形时 en 写正确原句放行', { skip }, () => {
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 2 }, zh: '藏着|{沃斯托克湖}', en: 'lies Lake Vostok.' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 2 }, zh: '藏着，{沃斯托克湖}', en: 'lies Lake Vostok.' },
   ];
   const words = { L01: [['Lies', 0.3, 0.5], ['leak', 0.5, 0.8], ['Vostock.', 0.8, 1.5]] };
   const caps = asArray(lib.compileCaptions(film, words));
@@ -276,8 +276,8 @@ test('asr 预期形：整行 clause 锚词为登记误听形时 en 写正确原�
 test('连续口播封顶停留属例外：下一句紧跟时不报停留不足', { skip }, () => {
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 2 }, zh: '月球|{从不}朝向', en: 'The Moon never' },
-    { id: 'c2', clause: { line: 'L01', startWord: 3, endWord: 4 }, zh: '朝向|{地球}', en: 'faces Earth' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 2 }, zh: '月球，{从不}朝向', en: 'The Moon never' },
+    { id: 'c2', clause: { line: 'L01', startWord: 3, endWord: 4 }, zh: '朝向，{地球}', en: 'faces Earth' },
   ];
   const words = { L01: [['The', 2.0, 2.5], ['Moon', 2.5, 3.0], ['never', 3.0, 3.6],
                         ['faces', 3.65, 4.1], ['Earth', 4.1, 4.6]] };
@@ -292,7 +292,7 @@ test('compileCaptions 接受words.json 元组格式（兼容性缺口）', { ski
   // 或由 tools/cn.py 转换——二选一，由协调者定，不要静默绕过。
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
   ];
   const tupleWords = { L01: [['The', 2.0, 2.3], ['Moon', 2.3, 2.7], ['never', 2.7, 3.1], ['faces', 3.1, 3.5], ['Earth', 3.5, 4.0]] };
   const caps = asArray(lib.compileCaptions(film, tupleWords));
@@ -303,20 +303,20 @@ test('compileCaptions 接受words.json 元组格式（兼容性缺口）', { ski
 test('长句优先缩小保持一句一条：fit≥0.82 放行，超下限才拆句', { skip }, () => {
   const film = validFilm();
   // 17 字估算宽约 1530+间距，fit≈0.9 → 放行并警告注明缩小
-  film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 5, zh: '太阳风把能量|{源源不断}送进磁层深处', en: 'The solar wind keeps pouring energy in' }];
+  film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 5, zh: '太阳风把能量，{源源不断}送进磁层深处', en: 'The solar wind keeps pouring energy in' }];
   const r1 = lib.validateFilm(film);
   assert.ok(!r1.errors.some(e => e.includes('c1') && e.includes('拆句')), `fit 内不应要求拆句：${JSON.stringify(r1.errors)}`);
   // 24 字估算宽远超，fit<0.82 → 报错拆句
-  film.captions = [{ id: 'c2', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 6, zh: '太阳风把能量源源不断|{送进}磁层深处并长期储存起来等待释放', en: 'x' }];
+  film.captions = [{ id: 'c2', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 6, zh: '太阳风把能量源源不断，{送进}磁层深处并长期储存起来等待释放', en: 'x' }];
   const r2 = lib.validateFilm(film);
   assert.ok(r2.errors.some(e => e.includes('c2') && e.includes('拆句')), `超下限应要求拆句：${JSON.stringify(r2.errors)}`);
 });
 
 test('字幕审计强制：无 clause 报错、提前量容差±0.15、手写时码受检', { skip }, () => {
-  const noAnchor = [{ id: 'c1', t0: 1.8, t1: 4.4, zh: '月球|{升起}', en: 'The Moon rises' }];
+  const noAnchor = [{ id: 'c1', t0: 1.8, t1: 4.4, zh: '月球，{升起}', en: 'The Moon rises' }];
   assert.ok(lib.captionTimingErrors(noAnchor, { L01: WORDS.L01 }).some(e => e.includes('clause')), '无锚点手写时码应报错');
   const film = validFilm();
-  film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.9, t1: 4.4, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' }];
+  film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.9, t1: 4.4, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' }];
   // 手写 t0 提前 0.9s：审计报错；compileCaptions 对偏差 >0.15s 的手写值直接抛错
   assert.ok(lib.captionTimingErrors(film.captions, { L01: WORDS.L01 }).length > 0, '提前过量应报错');
   assert.throws(() => lib.compileCaptions(film, WORDS), /手写 t0/, '手写偏差过大应抛错');
@@ -340,7 +340,7 @@ test('探针 S1/S2：clause-only 无 words 编译抛错；无 clause 手写时�
   assert.throws(() => lib.compileCaptions(film, null), /无词级时码/);
   assert.throws(() => lib.compileCaptions(film, {}), /无词级时码/);
   const handwritten = validFilm();
-  handwritten.captions = [{ id: 'c1', t0: 0.3, t1: 4.3, zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' }];
+  handwritten.captions = [{ id: 'c1', t0: 0.3, t1: 4.3, zh: '月球的另一面，{从不朝向}地球', en: 'The far side never faces Earth.' }];
   assert.throws(() => lib.compileCaptions(handwritten, WORDS), /缺 clause/);
   expectInvalid(handwritten, /缺 clause/, 'validateFilm 手写时码');
   // clause 锚到不存在的行
@@ -376,7 +376,7 @@ test('探针 S4：声音禁令进 validateFilm 主路径（foley/instruments/eve
 test('探针 S7：覆盖率/锚词文本/末条 t1 上限', { skip }, () => {
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
   ];
   const caps = asArray(lib.compileCaptions(film, { L01: WORDS.L01 }));
   assert.deepEqual(lib.captionTimingErrors(caps, { L01: WORDS.L01 }), []);
@@ -392,7 +392,7 @@ test('探针 S7：覆盖率/锚词文本/末条 t1 上限', { skip }, () => {
   // 数字词与数字互认：en 用数字、锚词拼写
   const numFilm = validFilm();
   numFilm.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 3 },
-    zh: '少了|{三成}', en: 'It lost 30 percent' }];
+    zh: '少了，{三成}', en: 'It lost 30 percent' }];
   const numWords = { L01: [W('It', 1, 1.2), W('lost', 1.2, 1.6), W('thirty', 1.6, 2.0), W('percent', 2.0, 2.5)] };
   const numCaps = asArray(lib.compileCaptions(numFilm, numWords));
   assert.deepEqual(lib.captionTimingErrors(numCaps, numWords), []);
@@ -402,8 +402,8 @@ test('探针：短分句停留例外（延至下一条 t0 前 + dwellException �
   const film = validFilm();
   film.shots = []; // 隔离切点钳制，只测短分句延长（钳制另有专测）
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球|{升起}', en: 'Moon rises' },
-    { id: 'c2', clause: { line: 'L01', startWord: 2, endWord: 4 }, zh: '它始终|{藏着}', en: 'It stays hidden' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球，{升起}', en: 'Moon rises' },
+    { id: 'c2', clause: { line: 'L01', startWord: 2, endWord: 4 }, zh: '它始终，{藏着}', en: 'It stays hidden' },
   ];
   const words = { L01: [W('Moon', 2.0, 2.3), W('rises', 2.3, 2.6), W('It', 4.0, 4.2), W('stays', 4.2, 4.6), W('hidden', 4.6, 5.2)] };
   const caps = asArray(lib.compileCaptions(film, words));
@@ -509,7 +509,7 @@ test('探针中等：关键词恰好一个/en 必填/语块数/placeholder', { s
   const noKw = validFilm(); noKw.captions[0].zh = '月球的另一面|从不朝向地球';
   expectInvalid(noKw, /无关键词/, '0 关键词');
   const textOnly = validFilm();
-  textOnly.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 4.3, zh: '月球的另一面|从不朝向地球', en: 'The far side never faces Earth.' };
+  textOnly.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 4.3, zh: '月球的另一面，从不朝向地球', en: 'The far side never faces Earth.' };
   assert.equal(lib.validateFilm(textOnly).ok, true, errText(lib.validateFilm(textOnly)));
   const noEn = validFilm(); delete noEn.captions[0].en;
   expectInvalid(noEn, /en 缺失/, 'en 缺失');
@@ -525,7 +525,7 @@ test('探针：fit 保守系数（估算刚过下限、留余量后不过 → �
   const film = validFilm();
   // 22 字：估算宽约 1990px，裸 fit≈0.84 过 0.82 下限；×1.08 保守系数后 fit≈0.78 不过
   film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 },
-    zh: '太阳风把能量源源不断地送进|{磁层最深处}等待释放', en: 'The solar wind keeps pouring in' }];
+    zh: '太阳风把能量源源不断地送进，{磁层最深处}等待释放', en: 'The solar wind keeps pouring in' }];
   const r = lib.validateFilm(film);
   assert.ok(r.errors.some(e => e.includes('c1') && e.includes('拆句')),
     `保守估算应要求拆句：${JSON.stringify(r.errors)}`);
@@ -540,7 +540,7 @@ test('探针 S9：直接调 core/render/video.mjs 被校验钩子拦下', { skip
     fs.writeFileSync(path.join(dir, 'index.html'), '<html></html>');
     const film = validFilm();
     film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 },
-      zh: '月球的另一面|{从不朝向}地球', en: 'The far side never faces Earth.' }];
+      zh: '月球的另一面，{从不朝向}地球', en: 'The far side never faces Earth.' }];
     film.music.foley = [{ t: 1, type: 'whoosh' }];
     fs.writeFileSync(path.join(dir, 'film.json'), JSON.stringify(film));
     const videoMjs = path.join(here, '..', 'core', 'render', 'video.mjs');
@@ -572,7 +572,7 @@ test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留�
   // 朗读 2.0–2.8，切点在 3.0：句后保留本到 3.2，须钳制到切点 3.0
   const film = validFilm(); // shots 切点 0/3/6/9/12
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球|{升起}', en: 'Moon rises' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 }, zh: '月球，{升起}', en: 'Moon rises' },
   ];
   const words = { L01: [W('Moon', 2.0, 2.4), W('rises', 2.4, 2.8)] };
   const caps = asArray(lib.compileCaptions(film, words));
@@ -588,7 +588,7 @@ test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留�
   // 朗读中途切镜不截断：朗读 2.0–4.0 跨切点 3.0，t1 仍为句末+0.4
   const film2 = validFilm();
   film2.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面|{从不朝向}地球', en: 'The Moon never faces Earth' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
   ];
   const caps2 = asArray(lib.compileCaptions(film2, WORDS));
   approx(caps2[0].t1, 4.4, '朗读中切镜不截断字幕');
@@ -605,7 +605,7 @@ test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留�
 test('ASR 将小数拆分为独立 token（如 "25" 与 ".9"）时应与 "25.9" 对应', { skip }, () => {
   const film = validFilm();
   film.captions = [
-    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '距离地球|{259亿公里}', en: '25.9 billion kilometers away.' },
+    { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '距离地球，{259亿公里}', en: '25.9 billion kilometers away.' },
   ];
   const words = {
     L01: [W('25', 0.0, 0.24), W('.9', 0.24, 1.16), W('billion', 1.16, 1.72), W('kilometers', 1.72, 2.26), W('away.', 2.26, 2.86)],
@@ -627,4 +627,13 @@ test('卫星素材复用：同素材不同期不计、同一期重复仍计上�
   };
   assert.ok(!mk(['2000', '2006', '2014']).includes('超过上限'), '不同期不应计复用');
   assert.ok(mk(['2014', '2014', '2014', '2014', '2014', '2014']).includes('超过上限'), '同一期重复应计复用');
+});
+
+test('字幕分语块：按标点分，标点留在前一语块末尾', { skip }, () => {
+  assert.deepEqual(lib.splitChunks('遮住屏幕，{没用}'), ['遮住屏幕，', '{没用}']);
+  assert.deepEqual(lib.splitChunks('真的吗？{是的}。'), ['真的吗？', '{是的}。']);
+  assert.deepEqual(lib.splitChunks('没有标点{整句}一块'), ['没有标点{整句}一块']);
+  const parsed = lib.parseCaptionZh('遮住屏幕，{没用}');
+  assert.deepEqual(parsed.chunks.map(c => c.plain), ['遮住屏幕，', '没用']);
+  assert.deepEqual(parsed.keywords, ['没用']);
 });

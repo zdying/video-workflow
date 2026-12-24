@@ -228,14 +228,14 @@
  ],
  "captions": [
   {
-   "_comment": "caption 只写 clause:{line,startWord,endWord}（词下标含尾）+ zh/en，禁止手写 t0/t1；zh 用 | 分2-3语块、{关键词}一个高亮；分句与配音逐句对应。",
+   "_comment": "caption 只写 clause:{line,startWord,endWord}（词下标含尾）+ zh/en，禁止手写 t0/t1；zh 用逗号等标点分2-3语块、{关键词}一个高亮；分句与配音逐句对应。",
    "id": "C01",
    "clause": {
     "line": "L01",
     "startWord": 0,
     "endWord": 7
    },
-   "zh": "这条河|少了{三成水}",
+   "zh": "这条河，少了{三成水}",
    "en": "The bottom line first: a one-line hook."
   },
   {
@@ -245,7 +245,7 @@
     "startWord": 0,
     "endWord": 4
    },
-   "zh": "河道比十年前|{窄了一半}",
+   "zh": "河道比十年前，{窄了一半}",
    "en": "This is the file photo."
   },
   {
@@ -255,7 +255,7 @@
     "startWord": 0,
     "endWord": 6
    },
-   "zh": "账本上|入海水量只剩{300}",
+   "zh": "账本上，入海水量只剩{300}",
    "en": "On the ledger, the total is 300."
   },
   {
@@ -265,7 +265,7 @@
     "startWord": 0,
     "endWord": 6
    },
-   "zh": "水从源头|一路被{截走}",
+   "zh": "水从源头，一路被{截走}",
    "en": "The route runs from start to finish."
   },
   {
@@ -275,7 +275,7 @@
     "startWord": 0,
     "endWord": 4
    },
-   "zh": "报告写明|{生态流量}底线",
+   "zh": "报告写明，{生态流量}底线",
    "en": "The document says it plainly."
   },
   {
@@ -285,7 +285,7 @@
     "startWord": 0,
     "endWord": 1
    },
-   "zh": "账算清了|{水才留得住}",
+   "zh": "账算清了，{水才留得住}",
    "en": "Closing line.",
    "big": 1.25
   }

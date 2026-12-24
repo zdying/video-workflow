@@ -15,7 +15,7 @@
   - `theme`：主题配置整份副本（新建影片时从全局默认复制，含字幕参数全集与 dim/rule/margin 三色），渲染与校验只读副本、直接改副本；改全局默认改 `lib/packs.mjs`，只影响以后新建的片。无 theme 的旧工程回退当前包默认；theme 存在则须完整，缺字段/类型错/未知字段 validate 报错，不做合并补齐。
   - `meta.pack` 选风格包，非默认包须显式写；旧 `meta.look` 兼容映射。未知包/未知 look/pack 与 look 不一致报错。规范见 `docs/PACKS.md`。
   - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）。切点 a/b 在 0.5s 网格；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason` 且不超包限额。
-  - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差 >0.15s 时 validate 报错，不回写覆盖）。zh 用 `|` 分 2–3 语块、`{关键词}` 标高亮且恰好一个。纯文字拍写 `textOnly:true`（无 clause 时停留仍 ≥1.8s，时码由编译/校验口径处理，见 timeline 实现）。
+  - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差 >0.15s 时 validate 报错，不回写覆盖）。zh 按标点分 2–3 语块、`{关键词}` 标高亮且恰好一个。纯文字拍写 `textOnly:true`（无 clause 时停留仍 ≥1.8s，时码由编译/校验口径处理，见 timeline 实现）。
   - music: `{bpm, renderer:'original-synth'（默认）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}]}`（数值与禁令见 `steps/04-定调与分镜.md`「声音设计」）；foley/events 类型走白名单，禁令内类型硬报错。
   - `blackFrames`/`flickerAllow`（可选）：`[{a,b,reason}]` 有意黑场/有意闪烁声明区间，`cn.py check` 逐帧纯黑与闪烁检测据此放行；格式非法 validate 硬报错。`voice.pause:{threshold,add}`（可选，旧规则兼容）：显式给出才走旧停顿规则，新片不用；默认句间停顿见 `steps/02-配音.md`「停顿与时码」；`cn.py voice` 应用后写 `voice.pauseApplied`（含 baseStarts 与每处 gaps，幂等）。
 - `film.compiled.json`（编译产物勿手改）：validate 成功写出，captions 已编译 t0/t1 带 `_compiled`；失败删陈旧产物。`main.js` 只读此文件，不存在报错不回退；`?film=` 仅调试。

@@ -109,7 +109,7 @@ test('字幕规范参数锁定（规范版）', () => {
 });
 
 test('drawCover 默认产出原帧不叠标题，overlayTitle 显式开启才叠', () => {
-  const captions = [{ id: 'c1', t0: 0, t1: 3, zh: '信号跑一趟|要{整整一天}', en: 'A full day.' }];
+  const captions = [{ id: 'c1', t0: 0, t1: 3, zh: '信号跑一趟，要{整整一天}', en: 'A full day.' }];
   const { engine } = engineFor(LEDGER_SHOT, captions, { meta: { cover: { at: 1 } } });
   const texts = engine.drawCover();
   assert.ok(!texts.some(x => x.id === 'cover-title'), '默认封面不得叠加标题');
@@ -308,10 +308,10 @@ test('文件 fail-closed：缺真实页面图或 bbox 抛错，齐全才画', ()
 test('clause-only 字幕进引擎抛错（不静默丢弃）；编译后字幕可画', () => {
   const shots = [{ id: 's', a: 0, b: 6, type: 'ledger', params: { rows: [] } }];
   assert.throws(() => engineFor(shots,
-    [{ id: 'C01', clause: { line: 'L01', startWord: 0, endWord: 3 }, zh: '先说|{结论}', en: 'First.' }]),
+    [{ id: 'C01', clause: { line: 'L01', startWord: 0, endWord: 3 }, zh: '先说，{结论}', en: 'First.' }]),
     /缺 t0\/t1/);
   const { engine, calls } = engineFor(shots,
-    [{ id: 'C01', t0: 0.5, t1: 4, zh: '先说|{结论}', en: 'First the verdict.' }]);
+    [{ id: 'C01', t0: 0.5, t1: 4, zh: '先说，{结论}', en: 'First the verdict.' }]);
   engine.render(2);
   assert.ok(textsOf(calls).some(s => s.includes('结论')), '字幕应上屏');
   assert.ok(engine.events().every(e => e.type !== 'whoosh'), '拟音表无 whoosh');

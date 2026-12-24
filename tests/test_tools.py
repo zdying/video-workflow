@@ -51,11 +51,11 @@ def valid_film():
         ],
         "captions": [
             {"id": "c1", "clause": {"line": "L01", "startWord": 0, "endWord": 4},
-             "zh": "月球的另一面|{从不朝向}地球", "en": "The far side never faces Earth."},
+             "zh": "月球的另一面，{从不朝向}地球", "en": "The far side never faces Earth."},
             {"id": "c2", "clause": {"line": "L02", "startWord": 0, "endWord": 6},
-             "zh": "一九五九年|{月球三号}绕到背后", "en": "In 1959, Luna 3 swung behind it."},
+             "zh": "一九五九年，{月球三号}绕到背后", "en": "In 1959, Luna 3 swung behind it."},
             {"id": "c3", "clause": {"line": "L03", "startWord": 0, "endWord": 5},
-             "zh": "人类第一次|看见{背面}", "en": "Humans saw the far side first."},
+             "zh": "人类第一次，看见{背面}", "en": "Humans saw the far side first."},
         ],
         "music": {"bpm": 120, "instruments": ["marimba"],
                   "foley": [{"t": 0.5, "type": "rattle"}], "thin": [[9, 10.5]]},
@@ -259,7 +259,7 @@ class TestBypassProbes(unittest.TestCase):
     def test_no_clause_handwritten_fails(self):
         film = valid_film()
         film["captions"][0] = {"id": "c1", "t0": 0.3, "t1": 4.4,
-                               "zh": "月球的另一面|{从不朝向}地球",
+                               "zh": "月球的另一面，{从不朝向}地球",
                                "en": "The far side never faces Earth."}
         with tempfile.TemporaryDirectory() as td:
             r, _ = self._validate(td, film=film)

@@ -85,7 +85,7 @@ function minimalFilm(meta = {}, shots = []) {
       dur: 6, fps: 30, width: 1920, height: 1080, ...meta },
     shots,
     captions: [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 },
-      zh: '示例|{字幕}', en: 'Example caption.', t0: 0, t1: 2 }],
+      zh: '示例，{字幕}', en: 'Example caption.', t0: 0, t1: 2 }],
     music: { bpm: 120, chords: [[0, 6, 'A']], thin: [[2, 3]], foley: [] },
     voice: { starts: { L01: 0 } },
   };
