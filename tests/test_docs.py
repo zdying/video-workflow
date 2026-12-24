@@ -26,7 +26,7 @@ CORE_OWNERS = {
     "语速 1.12": STEPS[1],
     "bm_george": STEPS[1],
     "≤1.5×": STEPS[2],
-    "≤2 处": STEPS[2],
+    "≤5 处": STEPS[2],
     "0.22": STEPS[3],
     "0.38": STEPS[3],
     "0.40": STEPS[3],

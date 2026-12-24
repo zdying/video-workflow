@@ -2104,8 +2104,8 @@ def load_segments_manifest(proj, manifest=None, step="segments", require_nonempt
         by_source.setdefault(source_rel, []).append(seg)
 
     for source_rel, segs in by_source.items():
-        if len(segs) > 2:
-            raise StepError(step, f"同一素材源 {source_rel} 使用 {len(segs)} 处，超过上限 2 处")
+        if len(segs) > 5:
+            raise StepError(step, f"同一素材源 {source_rel} 使用 {len(segs)} 处，超过上限 5 处")
         ordered = sorted(segs, key=lambda s: s["in"])
         for prev, cur in zip(ordered, ordered[1:]):
             if cur["in"] < prev["source_end"] - 1e-6:

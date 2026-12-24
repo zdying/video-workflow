@@ -32,7 +32,9 @@ const LOCKED_PARAMS = {
   leadIn: 0.2,        // 字幕提前于配音
   holdAfter: 0.4,     // 句后停留
   zhSize: 88,
-  enSize: 33,
+  enSize: 44,
+  chunkGap: 10,
+  keywordGap: 10,
   x: 120,
   zhY: 948,
   enY: 1014,
@@ -446,18 +448,16 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   expectInvalid(dupSource, /重复同一来源/, 'source 与 credit 重复');
   const noSource = validFilm(); delete noSource.shots[3].source;
   expectInvalid(noSource, /source/, '数据镜头缺 source');
-  // 素材重复 >2 处
+  // 素材重复 >5 处
   const dup = validFilm();
   dup.meta.dur = 24;
-  dup.shots = [0, 3, 6].map((a, i) => ({
+  dup.shots = [0, 3, 6, 9, 12, 15].map((a, i) => ({
     id: `s${i + 1}`, a, b: a + 3, type: 'footage', asset: 'assets/same',
     credit: 'NASA · 公共领域', params: { srcRange: [i * 10, i * 10 + 3] },
   })).concat([
-    { id: 's4', a: 9, b: 12, type: 'footage', asset: 'assets/other', credit: 'NASA · 公共领域' },
-    { id: 's5', a: 12, b: 18, type: 'footage', asset: 'assets/other2', credit: 'NASA · 公共领域' },
-    { id: 's6', a: 18, b: 24, type: 'ledger', source: 'NASA' },
+    { id: 's7', a: 18, b: 24, type: 'ledger', source: 'NASA' },
   ]);
-  expectInvalid(dup, /使用 3 处/, '素材重复超 2 处');
+  expectInvalid(dup, /使用 6 处/, '素材重复超 5 处');
   // footage 复用同源时间段 / 未标源时间段
   const sameSeg = validFilm();
   sameSeg.shots[1].asset = 'assets/moon';
@@ -523,9 +523,9 @@ test('探针中等：关键词恰好一个/en 必填/语块数/placeholder', { s
 
 test('探针：fit 保守系数（估算刚过下限、留余量后不过 → 拆句）', { skip }, () => {
   const film = validFilm();
-  // 21 字：估算宽约 1914px，裸 fit≈0.88 过 0.82 下限；×1.08 保守系数后 fit≈0.81 不过
+  // 22 字：估算宽约 1990px，裸 fit≈0.84 过 0.82 下限；×1.08 保守系数后 fit≈0.78 不过
   film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 },
-    zh: '太阳风把能量源源不断地送进|{磁层深处}等待释放', en: 'The solar wind keeps pouring in' }];
+    zh: '太阳风把能量源源不断地送进|{磁层最深处}等待释放', en: 'The solar wind keeps pouring in' }];
   const r = lib.validateFilm(film);
   assert.ok(r.errors.some(e => e.includes('c1') && e.includes('拆句')),
     `保守估算应要求拆句：${JSON.stringify(r.errors)}`);
@@ -617,7 +617,7 @@ test('ASR 将小数拆分为独立 token（如 "25" 与 ".9"）时应与 "25.9" 
 test('卫星素材复用：同素材不同期不计、同一期重复仍计上限', { skip }, () => {
   const mk = dates => {
     const film = validFilm();
-    film.meta.pack = 'satellite-briefing'; film.meta.dur = 15;
+    film.meta.pack = 'satellite-briefing'; film.meta.dur = 30;
     film.shots = dates.map((date, i) => ({
       id: `s${i + 1}`, a: i * 5, b: i * 5 + 5, type: 'effect', asset: 'assets/sat.jpg',
       credit: '示例影像 · 公共领域',
@@ -626,5 +626,5 @@ test('卫星素材复用：同素材不同期不计、同一期重复仍计上�
     return errText(lib.validateFilm(film));
   };
   assert.ok(!mk(['2000', '2006', '2014']).includes('超过上限'), '不同期不应计复用');
-  assert.ok(mk(['2014', '2014', '2014']).includes('超过上限'), '同一期重复应计复用');
+  assert.ok(mk(['2014', '2014', '2014', '2014', '2014', '2014']).includes('超过上限'), '同一期重复应计复用');
 });
