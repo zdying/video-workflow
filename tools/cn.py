@@ -22,6 +22,8 @@
   scan <project>       入选视频动态间隔时间扫描图（带源时间标记，长视频自动拆多张）
   segments <project>   按 segments.json 精确入点/时长/裁切切割帧序列
   all <project>        fonts → voice → validate → storyboard → render → check
+  editor <project>     启动本地编辑器（浏览器改字幕/主题/镜头参数，保存写回
+                       film.json 并生成 CHANGES.json；--port 指定端口）
                        （任一步失败非零退出，不报「全部完成」）
 
 fail-closed 原则：lib/timeline.mjs 缺失/调用失败硬报错，绝不回退弱校验；
@@ -2268,7 +2270,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="cn.py", description="caption-news 一条命令 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("new", "validate", "fonts", "voice", "storyboard", "sample",
-                 "render", "cover", "srt", "check", "flicker", "contact", "scan", "segments", "all"):
+                 "render", "cover", "srt", "check", "flicker", "contact", "scan", "segments", "all", "editor"):
         p = sub.add_parser(name)
         p.add_argument("project")
         if name in ("fonts", "voice"):
@@ -2309,6 +2311,8 @@ def main(argv=None):
             p.add_argument("--frames", type=int, default=None,
                            help="每支总抽帧数（与 --interval 二选一；每张最多 24 帧）")
             p.add_argument("--cols", type=int, default=4)
+        if name == "editor":
+            p.add_argument("--port", type=int, default=8765, help="本地服务端口（默认 8765）")
         if name == "segments":
             p.add_argument("--manifest", default=None, help="选段清单（默认工程 segments.json）")
             p.add_argument("--only", nargs="*", default=None, help="只重切指定选段 id")
@@ -2351,6 +2355,10 @@ def main(argv=None):
             elif args.cmd == "segments":
                 cmd_segments(proj, manifest=args.manifest, only=args.only)
             elif args.cmd == "all": cmd_all(proj)
+            elif args.cmd == "editor":
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+                import editor as editor_tool
+                editor_tool.cmd_editor(proj, args.port, SKILL)
     except StepError as e:
         print(f"失败 [{e.step}]: {e}", file=sys.stderr)
         status, exit_code = "failed", 1

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>字幕新闻编辑器</title>
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side" aria-label="字幕列表"></aside>
+  <main id="stage">
+    <header id="toolbar">
+      <button id="undo" class="icon-btn" aria-label="撤销">↩</button>
+      <div id="title">正在打开工程…</div>
+      <button id="redo" class="icon-btn" aria-label="重做">↪</button>
+    </header>
+    <div id="preview-wrap">
+      <canvas id="preview" width="1920" height="1080" role="img" aria-label="视频预览"></canvas>
+      <div id="cover-wrap" hidden>
+        <canvas id="cover" width="1920" height="1080" role="img" aria-label="封面预览，可拖动调整裁切"></canvas>
+      </div>
+      <div id="preview-error" hidden></div>
+    </div>
+    <div id="play-row">
+      <button id="play" aria-label="播放">▶</button>
+      <span id="clock">0:00 <span class="dim">/ 0:00</span></span>
+      <input id="scrub" type="range" min="0" max="0" step="0.1" value="0" aria-label="播放进度">
+      <span id="shot-id" class="dim mono"></span>
+      <button id="mute" class="icon-btn" aria-label="静音" hidden>🔊</button>
+    </div>
+    <div id="strip" aria-label="镜头条"></div>
+  </main>
+  <section id="panel-wrap">
+    <nav id="tabs" role="tablist" aria-label="编辑面板"></nav>
+    <div id="panel"></div>
+    <div id="save-row"><button id="save">保存并生成清单</button></div>
+  </section>
+</div>
+<div id="modal" hidden>
+  <div id="modal-card" role="dialog" aria-modal="true" aria-label="变更清单">
+    <h2>变更清单</h2>
+    <div id="modal-body"></div>
+    <div id="modal-actions">
+      <button id="modal-cancel">取消</button>
+      <button id="modal-confirm">确认保存</button>
+    </div>
+  </div>
+</div>
+<div id="toast" hidden></div>
+<audio id="audio" preload="auto"></audio>
+<script type="module" src="editor.js"></script>
+</body>
+</html>

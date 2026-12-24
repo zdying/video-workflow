@@ -57,6 +57,26 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
 - 渲染复用 core/render，路径以技能目录为 LIB；正式流程只走 cn.py。
 
+## 编辑器（可选，与 Agent 无关）
+
+`cn.py editor <工程目录> [--port N]`（默认 8765）：准备数据后启动本地服务，打印 URL。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走 480px 代理帧；改字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
+
+- 准备产物在 `<工程>/.editor/`：`proxy/` 代理帧（同目录结构同文件名，已有跳过）、`mix.mp3`（混音压缩）、`editor-data.json`（编辑器数据与保存基线）。纯静态托管（无保存接口）时编辑器保存改为下载 `CHANGES.json` + `film.json`，由 Agent 写回。
+- `editor-data.json`：`{version, projectName, meta, shots, captions（带 t0/t1，zh 不带竖线）, theme（无 theme 时复制当前包默认整份）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
+- 保存 `POST /api/save {project, changes}`：服务端以 `editor-data.json` 为基线重算字段级 diff（不信任客户端清单），写回 `film.json`（字幕保留 clause、去掉编译时码；封面裁切存 `meta.cover.ratios`）并在工程根生成 `CHANGES.json`，同时刷新基线。`film.json` 在编辑期间被改过（sourceHash 不符）返回 409，不覆盖。
+- `CHANGES.json`：`{savedAt, project, changes:[{path, oldValue, newValue, description（大白话）, redo:[...]}], todo:[去重后的待重做事项]}`。Agent 保存后读它照单重做，不用用户口头同步。影响规则：
+
+| 改了什么 | 待重做 |
+|---|---|
+| 字幕文字（中/英） | 重配音该句 + 时码重编译 + 重渲受影响段并重混音 |
+| 字幕仅标点/高亮 | 只重渲字幕 |
+| theme 参数 | 只重渲受影响段 |
+| 镜头 params（非素材） | 只重渲该镜 |
+| 镜头素材/署名/来源 | 权利与署名登记复查 + 只重渲该镜 |
+| 镜头起止/顺序 | 时码重编译 + 配乐落点复查 + 重渲受影响段 |
+| meta 标题/角标 | 首页与封面重渲 |
+| 封面裁切 | 只重产封面 |
+
 ## 用量统计
 
 用量统计是平台适配项，不改变制作流程：开工记时刻与会话标识，定稿时汇总主+子 Agent 实际输入/输出用量与耗时；换会话交接单带标识与累计数。无逐调用实际记录时明说无法统计，不估算冒充。

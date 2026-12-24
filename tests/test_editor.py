@@ -1,0 +1,160 @@
+"""tools/editor.py 测试：diff/待重做规则、editor-data 生成、保存写回、本地服务。
+
+离线运行：临时工程无真实素材（无图片引用时不跑 ffmpeg 代理）。
+"""
+import copy
+import json
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SKILL / "tools"))
+import editor  # noqa: E402
+
+
+def make_project(root):
+    proj = Path(root) / "film"
+    proj.mkdir(parents=True)
+    film = {
+        "version": 1,
+        "meta": {"titleZh": "测试片", "titleEn": "Test", "bugZh": "示例",
+                 "bugTopicZh": "测试片", "bugEn": "TEST", "dur": 6, "fps": 30,
+                 "width": 1920, "height": 1080, "cover": {"at": 1.2}},
+        "shots": [
+            {"id": "S01", "a": 0, "b": 3, "type": "hook", "credit": "示意",
+             "source": "示例", "params": {"value": 30, "subject": "少了三成"}},
+            {"id": "S02", "a": 3, "b": 6, "type": "end", "params": {}},
+        ],
+        "captions": [
+            {"id": "C01", "clause": {"line": "L01", "startWord": 0, "endWord": 3},
+             "zh": "这条河|少了{三成水}", "en": "Lost 30%.", "t0": 0, "t1": 2.9},
+            {"id": "C02", "clause": {"line": "L02", "startWord": 0, "endWord": 3},
+             "zh": "河道{窄了一半}", "en": "Half as wide.", "t0": 3, "t1": 5.8},
+        ],
+        "voice": {"starts": {"L01": 0.1, "L02": 3.1}},
+        "music": {"bpm": 120},
+    }
+    (proj / "film.json").write_text(json.dumps(film, ensure_ascii=False), encoding="utf-8")
+    return proj
+
+
+class TestDiffRedo(unittest.TestCase):
+    def test_caption_text_change_needs_voice(self):
+        changes, todo = editor.build_changes(
+            {"captions": [{"zh": "遮住屏幕，{没用}"}]},
+            {"captions": [{"zh": "遮住屏幕，{真没用}"}]})
+        self.assertEqual(len(changes), 1)
+        self.assertIn("重配音第 1 句", todo)
+        self.assertIn("第 1 条字幕中文改了", changes[0]["description"])
+
+    def test_highlight_only_rerenders(self):
+        _, todo = editor.build_changes(
+            {"captions": [{"zh": "遮住屏幕，{没用}"}]},
+            {"captions": [{"zh": "遮住{屏幕}，没用"}]})
+        self.assertEqual(todo, ["只重渲字幕（仅标点/高亮变化）"])
+
+    def test_theme_and_cover_and_asset_rules(self):
+        base = {"theme": {"caption": {"enSize": 44}},
+                "cover": {"ratio34": {"cropScale": 1}},
+                "shots": [{"id": "S02", "params": {"asset": "a.jpg"}}]}
+        new = copy.deepcopy(base)
+        new["theme"]["caption"]["enSize"] = 48
+        new["cover"]["ratio34"]["cropScale"] = 1.2
+        new["shots"][0]["params"]["asset"] = "b.jpg"
+        changes, todo = editor.build_changes(base, new)
+        self.assertEqual(len(changes), 3)
+        self.assertIn("英文字号 44 → 48", [c["description"] for c in changes])
+        self.assertIn("只重产封面", todo)
+        self.assertTrue(any("权利" in t for t in todo))
+
+
+class TestSaveRoundTrip(unittest.TestCase):
+    def test_prepare_and_save(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = make_project(td)
+            data = editor.prepare_editor(proj, SKILL)
+            self.assertEqual(data["captions"][0]["zh"], "这条河少了{三成水}")  # 竖线去掉
+            self.assertEqual(data["captions"][0]["t0"], 0)
+            self.assertIn("enSize", data["theme"]["caption"])  # 无 theme 复制默认
+            self.assertFalse(data["hasAudio"])
+
+            edited = {k: copy.deepcopy(data[k])
+                      for k in ("meta", "shots", "captions", "theme", "cover")}
+            edited["captions"][0]["zh"] = "这条河，少了{四成水}"
+            edited["theme"]["caption"]["enSize"] = 48
+            edited["cover"]["ratio34"]["cropScale"] = 1.2
+            doc = editor.apply_save(proj, SKILL, {"project": edited, "changes": []})
+            self.assertEqual(len(doc["changes"]), 3)
+            self.assertIn("重配音第 1 句", doc["todo"])
+
+            film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual(film["captions"][0]["zh"], "这条河，少了{四成水}")
+            self.assertEqual(film["captions"][0]["clause"]["line"], "L01")  # clause 保留
+            self.assertEqual(film["theme"]["caption"]["enSize"], 48)
+            self.assertEqual(film["meta"]["cover"]["ratios"]["ratio34"]["cropScale"], 1.2)
+            self.assertEqual(film["meta"]["cover"]["at"], 1.2)
+            changes_doc = json.loads((proj / "CHANGES.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(changes_doc["changes"]), 3)
+
+            # 基线已刷新：原样再保存零改动
+            data2 = json.loads((proj / ".editor" / "editor-data.json").read_text(encoding="utf-8"))
+            again = {k: data2[k] for k in ("meta", "shots", "captions", "theme", "cover")}
+            doc2 = editor.apply_save(proj, SKILL, {"project": again})
+            self.assertEqual(doc2["changes"], [])
+
+            # film.json 被外部改过 → 冲突拒绝覆盖
+            film["meta"]["titleZh"] = "别人改的"
+            (proj / "film.json").write_text(json.dumps(film, ensure_ascii=False),
+                                            encoding="utf-8")
+            with self.assertRaises(editor.SaveConflict):
+                editor.apply_save(proj, SKILL, {"project": again})
+
+
+class TestServer(unittest.TestCase):
+    def test_get_and_post(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = make_project(td)
+            editor.prepare_editor(proj, SKILL)
+            server = editor.make_server(proj, SKILL, 0)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def get(path):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}",
+                                                timeout=5) as r:
+                        return r.status, r.read().decode("utf-8", "replace")
+                status, html = get("/")
+                self.assertEqual(status, 200)
+                self.assertIn("字幕新闻编辑器", html)
+                status, js = get("/editor/editor.js")
+                self.assertIn("createEngine", js)
+                status, lib = get("/lib/caption-news.js")
+                self.assertIn("createEngine", lib)
+                status, raw = get("/project/.editor/editor-data.json")
+                data = json.loads(raw)
+                edited = {k: data[k] for k in ("meta", "shots", "captions", "theme", "cover")}
+                edited["shots"][0]["params"]["value"] = 40
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/save",
+                    data=json.dumps({"project": edited, "changes": []}).encode(),
+                    headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    body = json.loads(r.read())
+                self.assertTrue(body["ok"])
+                self.assertEqual(len(body["changes"]), 1)
+                self.assertEqual(body["todo"], ["只重渲镜头 S01"])
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    get("/project/../tools/cn.py")
+                self.assertIn(ctx.exception.code, (403, 404))
+            finally:
+                server.shutdown()
+                server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
