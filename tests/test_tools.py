@@ -251,7 +251,7 @@ class TestBypassProbes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             proj = write_project(Path(td))
             (proj / "audio/vo/words.json").unlink()
-            for cmd in ("validate", "srt", "storyboard", "render", "sample", "cover"):
+            for cmd in ("validate", "srt", "storyboard", "render", "cover"):
                 r = run_cn(cmd, proj)
                 self.assertNotEqual(r.returncode, 0, cmd)
             self.assertFalse((proj / "out/subtitles.srt").exists())
@@ -278,7 +278,7 @@ class TestBypassProbes(unittest.TestCase):
         film = valid_film(); film["meta"]["voicePlaceholder"] = True
         with tempfile.TemporaryDirectory() as td:
             proj = write_project(Path(td), film)
-            for cmd in ("validate", "render", "sample", "storyboard", "all", "cover", "srt"):
+            for cmd in ("validate", "render", "storyboard", "cover", "srt"):
                 self.assertNotEqual(run_cn(cmd, proj).returncode, 0, cmd)
 
     def test_no_asr_flag_fails(self):
@@ -445,13 +445,13 @@ if __name__ == "__main__":
 
 class TestGatesAndMux(unittest.TestCase):
     def test_render_storyboard_cover_require_fonts(self):
-        """validate 通过但无字体产物：render/sample/storyboard/cover 在渲染前被拦。"""
+        """validate 通过但无字体产物：render（含 --low）/storyboard/cover 在渲染前被拦。"""
         with tempfile.TemporaryDirectory() as td:
             proj = write_project(Path(td))
-            for cmd in ("render", "sample", "storyboard", "cover"):
-                r = run_cn(cmd, proj)
-                self.assertNotEqual(r.returncode, 0, cmd)
-                self.assertIn("字体", r.stdout + r.stderr, cmd)
+            for argv in (("render",), ("render", "--low"), ("storyboard",), ("cover",)):
+                r = run_cn(argv[0], proj, *argv[1:])
+                self.assertNotEqual(r.returncode, 0, argv)
+                self.assertIn("字体", r.stdout + r.stderr, argv)
 
     def test_empty_captions_storyboard_fails(self):
         film = valid_film(); film["captions"] = []
@@ -470,19 +470,18 @@ class TestGatesAndMux(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("不回退", r.stdout + r.stderr)
 
-    def test_all_propagates_check_failure(self):
-        from unittest import mock
-        with tempfile.TemporaryDirectory() as td:
-            proj = write_project(Path(td))
-            with mock.patch.object(cn, "cmd_fonts"), \
-                 mock.patch.object(cn, "cmd_voice"), \
-                 mock.patch.object(cn, "cmd_validate"), \
-                 mock.patch.object(cn, "cmd_storyboard"), \
-                 mock.patch.object(cn, "cmd_render", return_value=proj / "out/film.mp4"), \
-                 mock.patch.object(cn, "cmd_check",
-                                   side_effect=cn.StepError("check", "自检未通过")):
-                with self.assertRaises(cn.StepError):
-                    cn.cmd_all(proj)
+    def test_no_all_or_sample_command(self):
+        # 绕关口入口已删：all/sample 不是子命令，--help 里也不出现
+        for cmd in ("all", "sample"):
+            r = run_cn(cmd, Path("."))
+            self.assertNotEqual(r.returncode, 0, cmd)
+        help_out = subprocess.run(
+            [sys.executable, str(CN), "--help"],
+            capture_output=True, text=True).stdout
+        self.assertNotIn("sample", help_out)
+        self.assertIn("--low", subprocess.run(
+            [sys.executable, str(CN), "render", "--help"],
+            capture_output=True, text=True).stdout)
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
     def test_silent_mix_no_output(self):

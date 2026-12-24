@@ -31,7 +31,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **钩子**：字阶分明（kicker 小字 + 高亮块大数字 + 单位/主题词），整行等比适配不裁切。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
 - **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，`FLASH_PARAMS` 共用）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
 - **封面**：`drawCover` 产出封面帧，规则见第 4 步「首页即封面」；`meta.cover.overlayTitle=true` 仅供旧工程显式兼容叠加，默认关。
-- **角标**：栏目短名高亮块（`meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh`，缺省 `meta.titleZh`），不加英文。
+- **角标**：栏目短名高亮块（`meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh`，缺省 `meta.titleZh`），不加英文重复。
 
 字幕参数由包 `caption.params` 供，数值见第 4 步「字幕参数」；阴影单层不叠绘，高亮字在高亮块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
 
@@ -48,4 +48,4 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - 配音：`core/tts/tts.py` 英文缺省见 `steps/02-配音.md`，`lang` 未写按音色前缀推导（bm_/bf_→en-gb、am_/af_→en-us）；中文 `core/tts/tts_zh.py`。生成、转写、停顿与 manifest 口径见第 2 步。
 - 自检与计时：`cn.py check` 口径见 `steps/05-渲染.md`「机器检测与异常复查」，`flicker` 见 `steps/03-素材.md`；子命令自动记时到工程 `out/timing-log.jsonl`。
 - 配乐依赖：`sh scripts/setup.sh deps music` 只装配乐 Python 依赖；采样库可选包默认不下载，确认后下载存 `core/audio/instruments/`；sampler 按乐器名渲染。声音规则见第 4 步「声音设计」。
-- 字体子集离线下载失败时 `cn.py fonts` 明确报错非零退出，`cn.py all` 在此停下不回退系统字体；已有子集覆盖全部文本时离线直接通过。
+- 字体子集离线下载失败时 `cn.py fonts` 明确报错非零退出，不回退系统字体；已有子集覆盖全部文本时离线直接通过。

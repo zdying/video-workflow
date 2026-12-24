@@ -10,8 +10,8 @@
 ```sh
 sh scripts/setup.sh resources        # 在技能根目录，先装必需公共资源
 sh examples/regression-film/prepare.sh  # 生成帧序列 + 真实配音/词级时码 + 字体 + validate
-python3 tools/cn.py sample examples/regression-film --dur 8
-python3 tools/cn.py all examples/regression-film
+python3 tools/cn.py render examples/regression-film --low   # 低清全片
+python3 tools/cn.py render examples/regression-film          # 全清（含封面三比例）
 ```
 
 `prepare.sh` 幂等：帧序列由示意图平移裁切生成，配音由 `cn.py voice`

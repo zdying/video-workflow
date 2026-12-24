@@ -11,8 +11,8 @@ sh scripts/setup.sh resources  # 克隆后一次下载必需公共资源（不�
 
 # 2. 先跑自包含示例验证流水线（prepare 生成帧序列+配音+字体并 validate）
 sh examples/regression-film/prepare.sh
-python3 tools/cn.py sample examples/regression-film --dur 8
-# 极光整片示例同理：sh examples/rebuild-aurora/prepare.sh 后 sample --dur 8
+python3 tools/cn.py render examples/regression-film --low   # 低清全片
+# 极光整片示例同理：sh examples/rebuild-aurora/prepare.sh 后 render --low
 
 # 3. 新建一支片子工程（从模板复制），按 steps/ 五步推进：
 #    文案 → 配音与素材并行 → 定调与分镜 → 低清全片 → 全清渲染
@@ -27,7 +27,7 @@ python3 tools/cn.py segments <project>
 python3 tools/cn.py fonts <project>
 python3 tools/cn.py validate <project>
 python3 tools/cn.py storyboard <project>
-python3 tools/cn.py sample <project> --dur <film.meta.dur> --size 640x360
+python3 tools/cn.py render <project> --low   # 低清全片，审过再渲全清
 python3 tools/cn.py check <project> --file <低清全片实际路径>
 python3 tools/cn.py render <project>
 python3 tools/cn.py check <project> --file <全清成片实际路径>

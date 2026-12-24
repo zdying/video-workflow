@@ -25,7 +25,7 @@
 - `SEGMENTS.md`：逐支登记扫描图、可用/禁用段、计划用途、裁切限制与场景组，文末按视觉规划表逐段对账。`segments.json`：精确选段清单 `{version:1,fps,size,segments:[{id,shot,source,in,dur,range?,forbidden?,crop?,out,speed?,upscaleLimit?,note?}]}`，`in/dur` 为源入点与成片时长，`range` 为批准可用窗，`crop` 为 `[宽,高,x,y]` 且宽高比与目标一致，`out` 在 `frames/` 下；`cn.py segments` 据此切帧并写报告，validate 核清单与帧数/镜头一致。
 - `custom.js`（可选）：`export function register(registerShot)` 注册定制镜头；选题 kind 只在此注册。未注册 kind 画可见报错面板，不静默黑帧。
 - `index.html` + `main.js`：加载 film.compiled.json 与共享库，暴露 `window.DUR/render/READY/EV/TEXTS`（页面契约）。分段契约 `?t0=&t1=`。
-- `build.sh`：一条命令构建（调用技能 tools/cn.py）；交付另含 `SCRIPT.md`、`TREATMENT.md`、`FACTS.md`、`CREDITS`、`SOURCES.md`、`SEGMENTS.md`、`segments.json`。
+- `build.sh`：单步命令入口（`./build.sh <子命令> [参数]` 调用技能 tools/cn.py，无一键全流程）；交付另含 `SCRIPT.md`、`TREATMENT.md`、`FACTS.md`、`CREDITS`、`SOURCES.md`、`SEGMENTS.md`、`segments.json`。
 
 ## 编译与 fail-closed 流程
 
@@ -51,7 +51,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 工具 CLI（tools/cn.py）
 
-子命令：`new`、`validate`、`fonts`、`voice`、`contact`、`scan`、`segments`、`storyboard`、`sample`、`render`、`cover`、`srt`、`check`、`flicker`、`all`（fonts→voice→validate→storyboard→render→check，任一步失败非零退出）；参数与口径见各步骤文档，`--help` 为准。
+子命令：`new`、`validate`、`fonts`、`voice`、`contact`、`scan`、`segments`、`storyboard`、`render`（`--low` 低清全片）、`cover`、`srt`、`check`、`flicker`、`editor`；没有一键全流程命令，五步与关口逐步走。参数与口径见各步骤文档，`--help` 为准。
 - 产物不覆盖已有成片：带版本后缀；失败非零退出并说明哪一步。
 - 自检报告写 `<project>/out/check-report.json` 与 `.md`（含 frames_checked/black_frames/black_declared_count/flicker/luma_spikes 字段）；闪烁预检报告 `out/flicker-report.json`。
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。

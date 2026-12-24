@@ -11,8 +11,8 @@
   voice <project>      调用 core/tts 生成配音 + ASR 词级时码，写 voice-manifest.json
                        （wav/words/lines 哈希绑定；--no-asr 已禁用，传了直接报错）
   storyboard <project> 先 validate+fonts，再每镜中点帧拼总览图
-  sample <project>     渲染样片（默认前 30 秒，--dur 可调）
-  render <project>     分段渲染（指纹缓存）+ 混音 + mux + srt + 封面 poster.jpg
+  render <project>     分段渲染（指纹缓存）+ 混音 + mux + srt + 封面三比例；
+                       --low 渲 640×360 低清全片（整片时长，不截段）
   cover <project>      单独产封面 out/poster.jpg（首页完成帧原帧，meta.cover.at 指定时刻）
   srt <project>        由编译字幕产 srt（条数与 captions 一致性校验）
   check <project>      逐秒帧/逐帧纯黑/闪烁/静默/响度/时长检测；有 issues 非零退出
@@ -21,14 +21,13 @@
   contact <project>    候选素材拼图初筛（视频每件 3 帧、照片 1 帧，单张最多 36 格）
   scan <project>       入选视频动态间隔时间扫描图（带源时间标记，长视频自动拆多张）
   segments <project>   按 segments.json 精确入点/时长/裁切切割帧序列
-  all <project>        fonts → voice → validate → storyboard → render → check
   editor <project>     启动本地编辑器（浏览器改字幕/主题/镜头参数，保存写回
                        film.json 并生成 CHANGES.json；--port 指定端口）
-                       （任一步失败非零退出，不报「全部完成」）
 
 fail-closed 原则：lib/timeline.mjs 缺失/调用失败硬报错，绝不回退弱校验；
-无 words、无 clause、voicePlaceholder、--no-asr 在 validate/render/sample/
-all/storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。
+无 words、无 clause、voicePlaceholder、--no-asr 在 validate/render/
+storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。没有一键全流程
+命令：五步与关口按 SKILL.md 逐步走，低清审过才渲全清。
 
 编译产物接口约定（供 template/main.js 对齐）：
   cn.py 在 validate 成功后写 <project>/film.compiled.json = 源 film.json 的
@@ -528,7 +527,7 @@ def check_assets_exist(proj, film):
 
 def cmd_validate(proj, film=None):
     """fail-closed 全校验。成功写 film.compiled.json 并返回结果 dict
-    （含 compiled_film/compiled_captions 供 render/storyboard/sample/srt/cover 共用）；
+    （含 compiled_film/compiled_captions 供 render/storyboard/srt/cover 共用）；
     失败删陈旧 film.compiled.json 并抛 StepError。"""
     film = film if film is not None else load_film(proj)
     compiled_p = proj / COMPILED_NAME
@@ -616,7 +615,7 @@ def cmd_new(dest):
     if bs.exists():
         bs.write_text(bs.read_text(encoding="utf-8").replace("__CN_SKILL__", str(SKILL)), encoding="utf-8")
         bs.chmod(0o755)
-    log("new", f"已创建工程 {dest}（技能目录已写入 build.sh；下一步: 填 film.json/lines.json → cn.py all {dest}）")
+    log("new", f"已创建工程 {dest}（技能目录已写入 build.sh；下一步按 SKILL.md 五步走：文案定稿 → 配音与素材并行 → 定调与分镜 → render --low 低清交审 → render 全清）")
     return dest
 
 
@@ -704,7 +703,7 @@ def check_font_files(proj, charset, step="fonts"):
 
 
 def require_fonts(proj, step):
-    """render/storyboard/sample/cover 前置：字体产物存在、新鲜（charset 覆盖当前文本）、cmap 缺字 0。"""
+    """render/storyboard/cover 前置：字体产物存在、新鲜（charset 覆盖当前文本）、cmap 缺字 0。"""
     charset = collect_charset(proj)
     problems = check_font_files(proj, charset, step=step)
     if problems:
@@ -1183,18 +1182,19 @@ def mix_and_mux(proj, film, video_mp4, final_mp4, step, enforce_loudness=True):
     return final_mp4
 
 
-def cmd_render(proj, sample_dur=None, sample_size="640x360"):
-    step = "sample" if sample_dur else "render"
+def cmd_render(proj, low=False):
+    """全清分段渲染；low=True 渲 640×360 低清全片（整片时长，不截段）。"""
+    step = "render"
     result = cmd_validate(proj)          # 编译+审计+配音产物，fail-closed
     require_fonts(proj, step)
     require_page(proj, step)
     film = write_back_compiled(proj, result)
     compiled = result["compiled_film"]
     dur = float((film.get("meta") or {}).get("dur") or 0)
-    end = min(dur, sample_dur) if sample_dur else dur
+    end = dur
     out = proj / "out"; out.mkdir(exist_ok=True)
     cache = out / ".cache"; cache.mkdir(exist_ok=True)
-    if sample_dur:
+    if low:
         ranges = [(0.0, end)]
     else:
         ranges = [(float(s["a"]), float(s["b"])) for s in film.get("shots", [])]
@@ -1203,18 +1203,18 @@ def cmd_render(proj, sample_dur=None, sample_size="640x360"):
     segs = []
     for a, b in ranges:  # 每段渲染子步骤计时（缓存命中也记）
         fp = fingerprint(proj, compiled, a, b)
-        seg = cache / f"seg-{a:.2f}-{b:.2f}-{sample_size if sample_dur else 'full'}-{fp}.mp4"
+        seg = cache / f"seg-{a:.2f}-{b:.2f}-{'640x360' if low else 'full'}-{fp}.mp4"
         if seg.exists() and seg.stat().st_size > 0:
             log(step, f"缓存命中 {a:.2f}-{b:.2f}s ({fp})")
         else:
             tmp = cache / f".tmp-{fp}.mp4"
             with timing_step(f"{step}:segment {a:.2f}-{b:.2f}s"):
-                render_range(proj, compiled, a, b, tmp, step, size=sample_size if sample_dur else None)
+                render_range(proj, compiled, a, b, tmp, step, size="640x360" if low else None)
             tmp.rename(seg)
             log(step, f"已渲染 {a:.2f}-{b:.2f}s ({fp})")
         segs.append(seg)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    base = "sample" if sample_dur else "film"
+    base = "low" if low else "film"
     video_mp4 = out / f".{base}-video-{stamp}.mp4"
     if len(segs) == 1:
         shutil.copyfile(segs[0], video_mp4)
@@ -1227,12 +1227,12 @@ def cmd_render(proj, sample_dur=None, sample_size="640x360"):
     try:
         with timing_step(f"{step}:mix+mux"):
             mix_and_mux(proj, compiled, video_mp4, final, step,
-                        enforce_loudness=sample_dur is None)
+                        enforce_loudness=not low)
     finally:
         video_mp4.unlink(missing_ok=True)
     srt = write_srt(proj, compiled, final.with_suffix(".srt"))
     cover = None
-    if not sample_dur:
+    if not low:
         cover = cover_from_final(proj, compiled, final)
     log(step, f"完成: {final}（字幕 {srt}" + (f"，封面 {cover}" if cover else "") + "）")
     return final
@@ -2251,26 +2251,12 @@ def cmd_segments(proj, manifest=None, only=None):
     return prepared
 
 
-# ---------------------------------------------------------------- all / main
-def cmd_all(proj):
-    film = load_film(proj)
-    if (film.get("meta") or {}).get("voicePlaceholder"):
-        raise StepError("all", "meta.voicePlaceholder=true：占位配音不许走 all，删标记后重跑（voice 会生成真配音）")
-    with timing_step("all:fonts"): cmd_fonts(proj)
-    with timing_step("all:voice"): cmd_voice(proj)
-    with timing_step("all:validate"): cmd_validate(proj)
-    with timing_step("all:storyboard"): cmd_storyboard(proj)
-    with timing_step("all:render"): final = cmd_render(proj)  # 含 srt + 封面
-    with timing_step("all:check"): cmd_check(proj, file=str(final))
-    log("all", f"全部完成: {final}（含 srt、封面 out/poster.jpg、自检报告 out/check-report.md）")
-    return final
-
-
+# ---------------------------------------------------------------- main
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cn.py", description="caption-news 一条命令 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("new", "validate", "fonts", "voice", "storyboard", "sample",
-                 "render", "cover", "srt", "check", "flicker", "contact", "scan", "segments", "all", "editor"):
+    for name in ("new", "validate", "fonts", "voice", "storyboard",
+                 "render", "cover", "srt", "check", "flicker", "contact", "scan", "segments", "editor"):
         p = sub.add_parser(name)
         p.add_argument("project")
         if name in ("fonts", "voice"):
@@ -2282,9 +2268,9 @@ def main(argv=None):
                            help="旧规则句间停顿阈值秒（显式传才走旧规则；默认新规则见 steps/02-配音.md）")
             p.add_argument("--pause-add", type=float, default=None,
                            help="旧规则句间停顿增量秒（显式传才走旧规则）")
-        if name == "sample":
-            p.add_argument("--dur", type=float, default=30.0)
-            p.add_argument("--size", default="640x360", help="低清全片尺寸（360p，canvas 按此尺寸实际绘制）")
+        if name == "render":
+            p.add_argument("--low", action="store_true",
+                           help="低清全片 640×360（整片时长，canvas 按此尺寸实际绘制；审过再渲全清）")
         if name == "check":
             p.add_argument("--file", default=None)
             p.add_argument("--expect-dur", type=float, default=None)
@@ -2341,8 +2327,7 @@ def main(argv=None):
                           pause_threshold=args.pause_threshold,
                           pause_add=args.pause_add)
             elif args.cmd == "storyboard": cmd_storyboard(proj)
-            elif args.cmd == "sample": cmd_render(proj, sample_dur=args.dur, sample_size=args.size)
-            elif args.cmd == "render": cmd_render(proj)
+            elif args.cmd == "render": cmd_render(proj, low=args.low)
             elif args.cmd == "cover": cmd_cover(proj, at=args.at, out=args.out)
             elif args.cmd == "srt": cmd_srt(proj, out=args.out)
             elif args.cmd == "check": cmd_check(proj, args.file, expect_dur=args.expect_dur)
@@ -2354,7 +2339,6 @@ def main(argv=None):
                          start=args.start, end=args.end, interval=args.interval)
             elif args.cmd == "segments":
                 cmd_segments(proj, manifest=args.manifest, only=args.only)
-            elif args.cmd == "all": cmd_all(proj)
             elif args.cmd == "editor":
                 sys.path.insert(0, str(Path(__file__).resolve().parent))
                 import editor as editor_tool

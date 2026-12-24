@@ -1,6 +1,6 @@
 # 极光整片示例（rebuild-aurora）
 
-120 秒整片工程：整片镜头表一次建好，样片取前段低清截取渲染，校验按整片算。
+120 秒整片工程：整片镜头表一次建好，低清渲全片，校验按整片算。
 字幕一句一条 clause 编译；合成配乐固定构成 + 点缀音；太阳风水平向右。
 素材登记见 `SOURCES.md`/`CREDITS`（borealis CC BY 3.0、spruce CC BY 4.0、
 australis/sdo/earth NASA 公有领域）。本示例不发布成片。
@@ -13,8 +13,8 @@ australis/sdo/earth NASA 公有领域）。本示例不发布成片。
 ```sh
 sh scripts/setup.sh resources              # 技能根目录：必需公共资源
 sh examples/rebuild-aurora/prepare.sh      # 解包帧序列 + 生成配音/词级时码 + 字体 + validate
-python3 tools/cn.py sample examples/rebuild-aurora --dur 8   # 前 8 秒低清样片
-python3 tools/cn.py all examples/rebuild-aurora              # 整片
+python3 tools/cn.py render examples/rebuild-aurora --low   # 低清全片
+python3 tools/cn.py render examples/rebuild-aurora          # 全清（含封面三比例）
 ```
 
 `prepare.sh` 幂等：帧序列展开为 30fps 索引（源 12fps），配音
