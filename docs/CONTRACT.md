@@ -37,7 +37,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
   → film.compiled.json → main.js 只读 → lib 引擎 render(t)
 ```
 
-硬报错（退出码非零）：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、声音禁令、占比/连续/单镜/静态/切点/重复超限、credit/source 缺失、params 素材缺失、字体缺字、关键词为 0、fit 低于下限、地图/文件缺底图/bbox、check issues（阈值见第 4、5 步）。封面由 `cn.py cover`/`render` 产出，规则见第 4 步「首页即封面」，走同一 validate 前置。
+硬报错（退出码非零）：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、声音禁令、占比/连续/单镜/静态/切点/重复超限、credit/source 缺失、params 素材缺失、字体缺字、关键词为 0、fit 低于下限、地图/文件缺底图/bbox、check issues（阈值见第 4、5 步）。封面由 `cn.py cover`/`render` 产三比例（文件名与裁切口径见第 5 步，裁切读 `meta.cover.ratios`、无则居中），规则见第 4 步「首页即封面」，走同一 validate 前置。
 
 已知未闭环（不假装）：直调底层渲染、工程 `mix.py`、`ffmpeg` 无校验钩子，须走 `cn.py`；低清响度门、中文片英文锚词检查跳过、旧工程须先跑 `cn.py voice` 写 manifest。
 
@@ -76,7 +76,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 | 镜头素材/署名/来源 | 权利与署名登记复查 + 只重渲该镜 |
 | 镜头起止/顺序 | 时码重编译 + 配乐落点复查 + 重渲受影响段 |
 | meta 标题/角标 | 首页与封面重渲 |
-| 封面裁切 | 只重产封面 |
+| 封面裁切 | 只重产封面三比例（`cn.py cover`） |
 
 ## 用量统计
 

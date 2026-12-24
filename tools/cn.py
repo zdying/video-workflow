@@ -13,7 +13,8 @@
   storyboard <project> 先 validate+fonts，再每镜中点帧拼总览图
   render <project>     分段渲染（指纹缓存）+ 混音 + mux + srt + 封面三比例；
                        --low 渲 640×360 低清全片（整片时长，不截段）
-  cover <project>      单独产封面 out/poster.jpg（首页完成帧原帧，meta.cover.at 指定时刻）
+  cover <project>      单独产封面三比例 out/poster.jpg + poster-4x3.jpg + poster-3x4.jpg
+                       （首页完成帧，meta.cover.at 指定时刻，meta.cover.ratios 定裁切）
   srt <project>        由编译字幕产 srt（条数与 captions 一致性校验）
   check <project>      逐秒帧/逐帧纯黑/闪烁/静默/响度/时长检测；有 issues 非零退出
   flicker <project>    素材帧间亮度跳变（闪烁）检测；--file 指定素材，
@@ -1261,7 +1262,7 @@ def cmd_render(proj, low=False):
     cover = None
     if not low:
         cover = cover_from_final(proj, compiled, final)
-    log(step, f"完成: {final}（字幕 {srt}" + (f"，封面 {cover}" if cover else "") + "）")
+    log(step, f"完成: {final}（字幕 {srt}" + (f"，封面三比例 {cover} 等" if cover else "") + "）")
     return final
 
 
@@ -1391,6 +1392,70 @@ def make_cover(frame_jpg, film, dest, step="cover"):
     return dest
 
 
+# 封面三比例：编辑器 meta.cover.ratios 的裁切语义与 editor.js drawCoverCrop 一致——
+# 基础裁切窗为全帧内最大同比例矩形，cropScale 缩小裁切窗（1–2.5），
+# cropX/cropY 是裁切窗左上角占全帧宽/高的比例（钳制在帧内）；无 ratios 时居中。
+COVER_RATIOS = [("ratio169", "", 16, 9, 1920, 1080),
+                ("ratio43", "-4x3", 4, 3, 1440, 1080),
+                ("ratio34", "-3x4", 3, 4, 1080, 1440)]
+
+
+def cover_crop_box(cfg, rw, rh, width=1920, height=1080):
+    """返回 (crop_w, crop_h, x, y) 源像素裁切窗。cfg=None 居中。"""
+    base_w = min(width, height * rw / rh)
+    base_h = base_w * rh / rw
+    if cfg is None:
+        scale, x, y = 1.0, None, None
+    else:
+        if not isinstance(cfg, dict):
+            raise StepError("cover", f"meta.cover.ratios 配置须为对象，收到 {cfg!r}")
+        scale = cfg.get("cropScale", 1)
+        x, y = cfg.get("cropX", 0), cfg.get("cropY", 0)
+        if not all(isinstance(v, (int, float)) for v in (scale, x, y)) \
+                or not 1 <= scale <= 2.5:
+            raise StepError("cover", f"meta.cover.ratios 裁切非法（cropScale 须 1–2.5、"
+                                     f"cropX/cropY 须数字）：{cfg}")
+    crop_w, crop_h = base_w / scale, base_h / scale
+    sx = (width - crop_w) / 2 if x is None else min(max(x * width, 0), width - crop_w)
+    sy = (height - crop_h) / 2 if y is None else min(max(y * height, 0), height - crop_h)
+    return (max(2, round(crop_w)), max(2, round(crop_h)),
+            round(sx), round(sy))
+
+
+def make_cover_set(frame_jpg, film, dest169, step="cover", version_siblings=True):
+    """首页帧产三比例封面：dest169（16:9）+ 同名 -4x3 / -3x4。
+    裁切读 meta.cover.ratios（编辑器保存的），无则居中裁切。返回三张路径。"""
+    dest169 = Path(dest169)
+    ratios = ((film.get("meta") or {}).get("cover") or {}).get("ratios")
+    if ratios is not None and not isinstance(ratios, dict):
+        raise StepError(step, "meta.cover.ratios 须为对象 {ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}")
+    dest169.parent.mkdir(parents=True, exist_ok=True)
+    full = dest169.with_name(f".{dest169.stem}-full.jpg")
+    try:
+        make_cover(frame_jpg, film, full, step=step)
+        dests = []
+        for key, suffix, rw, rh, px_w, px_h in COVER_RATIOS:
+            if not suffix:
+                dest = dest169
+            else:  # poster-v3.jpg → poster-4x3-v3.jpg，版本后缀保持在最后
+                m = re.fullmatch(r"(.*?)(?:-v(\d+))?", dest169.stem)
+                dest = dest169.with_name(
+                    f"{m.group(1)}{suffix}" + (f"-v{m.group(2)}" if m.group(2) else "")
+                    + dest169.suffix)
+            if suffix and version_siblings:
+                dest = versioned(dest)
+            cw, ch, cx, cy = cover_crop_box((ratios or {}).get(key), rw, rh)
+            run(["ffmpeg", "-y", "-loglevel", "error", "-i", full,
+                 "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={px_w}:{px_h}",
+                 "-frames:v", "1", "-q:v", "2", dest], step)
+            if not dest.exists() or dest.stat().st_size == 0:
+                raise StepError(step, f"封面未产出: {dest}")
+            dests.append(dest)
+        return dests
+    finally:
+        full.unlink(missing_ok=True)
+
+
 def cover_at(film, at=None):
     meta = film.get("meta") or {}
     if at is not None:
@@ -1408,7 +1473,7 @@ def cover_from_final(proj, film, final_mp4):
          "-frames:v", "1", "-q:v", "2", frame], "cover")
     dest = versioned(proj / "out/poster.jpg")
     try:
-        return make_cover(frame, film, dest, step="cover")
+        return make_cover_set(frame, film, dest, step="cover")[0]
     finally:
         frame.unlink(missing_ok=True)
 
@@ -1430,10 +1495,12 @@ def cmd_cover(proj, at=None, out=None):
     dest = Path(out).expanduser() if out else versioned(outdir / "poster.jpg")
     if not dest.is_absolute():
         dest = proj / dest
-    make_cover(frame, result["compiled_film"], dest, step="cover")
+    dests = make_cover_set(frame, result["compiled_film"], dest, step="cover",
+                           version_siblings=out is None)
     frame.unlink(missing_ok=True)
     overlay = ((result["compiled_film"].get("meta") or {}).get("cover") or {}).get("overlayTitle") is True
-    log("cover", f"封面: {dest}（首页完成帧 {t:.2f}s" + (" + 标题叠加）" if overlay else " 原帧）"))
+    log("cover", f"封面三比例: {'、'.join(str(d) for d in dests)}（首页完成帧 {t:.2f}s"
+        + (" + 标题叠加）" if overlay else " 原帧裁切）"))
     return dest
 
 

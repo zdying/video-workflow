@@ -428,6 +428,53 @@ class TestCheckAndCover(unittest.TestCase):
             self.assertNotEqual(dest2.read_bytes(), frame.read_bytes(),
                                 "overlayTitle=true 才叠加标题")
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "需要 ffmpeg")
+    def test_cover_set_three_ratios_and_crop_position(self):
+        """cover 读 meta.cover.ratios 产三比例；裁切位置与 ratios 一致，无 ratios 居中。"""
+        with tempfile.TemporaryDirectory() as td:
+            proj = write_project(Path(td))
+            frame = proj / "frame.jpg"  # 左红右蓝，裁切位置可由颜色判定
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "color=c=red:s=960x1080", "-f", "lavfi",
+                            "-i", "color=c=blue:s=960x1080", "-filter_complex",
+                            "hstack", "-frames:v", "1", str(frame)],
+                           check=True, capture_output=True, timeout=60)
+
+            def dims(p):
+                out = subprocess.run(
+                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=width,height", "-of", "csv=p=0", str(p)],
+                    capture_output=True, text=True, check=True).stdout.strip()
+                return tuple(int(v) for v in out.split(","))
+
+            def mean_rgb(p):
+                raw = subprocess.run(
+                    ["ffmpeg", "-v", "error", "-i", str(p), "-vf", "scale=1:1",
+                     "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                    capture_output=True, check=True).stdout
+                return raw[0], raw[2]  # R, B
+
+            film = valid_film()
+            film["meta"]["cover"] = {"at": 1.0, "ratios": {
+                "ratio34": {"cropX": 1, "cropY": 0, "cropScale": 1}}}  # 贴右裁，应全蓝
+            dests = cn.make_cover_set(frame, film, proj / "out/poster.jpg")
+            self.assertEqual([d.name for d in dests],
+                             ["poster.jpg", "poster-4x3.jpg", "poster-3x4.jpg"])
+            self.assertEqual([dims(d) for d in dests],
+                             [(1920, 1080), (1440, 1080), (1080, 1440)])
+            r, b = mean_rgb(dests[2])
+            self.assertGreater(b, 150)
+            self.assertLess(r, 80)
+            # 无 ratios：4:3 居中裁切（红蓝各半，均值居中）
+            dests2 = cn.make_cover_set(frame, valid_film(), proj / "out2/poster.jpg")
+            r, b = mean_rgb(dests2[1])
+            self.assertGreater(r, 80)
+            self.assertGreater(b, 80)
+            # 裁切窗几何与编辑器语义一致
+            self.assertEqual(cn.cover_crop_box(None, 3, 4), (810, 1080, 555, 0))
+            self.assertEqual(cn.cover_crop_box(
+                {"cropX": 0, "cropY": 0, "cropScale": 2}, 16, 9), (960, 540, 0, 0))
+
     def test_fingerprint_changes_with_frame_font_timeline(self):
         with tempfile.TemporaryDirectory() as td:
             proj = write_project(Path(td))
