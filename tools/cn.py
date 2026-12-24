@@ -35,11 +35,8 @@ storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。没有�
   完整副本，仅 captions 换成 compileCaptions 编译结果（带 t0/t1，保留 clause），
   并加 _compiled:{by,wordsSha256} 元信息。渲染/分镜/封面时 cn.py 传
   ?film=film.compiled.json 给页面；main.js 应支持 ?film=<相对路径> 且默认
-  film.compiled.json（不存在报错、不回退 film.json）。旧工程的 main.js 若还
-  只 fetch film.json，cn.py 把编译 t0/t1 回写 film.json captions（只动
-  t0/t1/dwellException），保证它读到的也是编译时码、不静默丢字幕；
-  新版 main.js（已含 film.compiled.json 字样）不回写，源 film.json 只留 clause。
-  手写 t0/t1 与编译值偏差 >0.15s 时 validate 直接报错，不会回写覆盖了事。
+  film.compiled.json（不存在报错、不回退 film.json，源 film.json 只留 clause）。
+  手写 t0/t1 与编译值偏差超容差时 validate 直接报错。
 
 路径以技能目录为根（本文件上两级），不依赖技能外目录。
 环境变量: CN_SKILL 覆盖技能目录; CN_PY 指定带 numpy/soundfile 的 python（配音/混音用）;
@@ -65,14 +62,10 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML,
 ASSET_KEYS = {"asset", "frames", "bgAsset", "bgFrames", "sunAsset", "earthAsset",
               "image", "photo", "src", "still", "poster"}
 COMPILED_NAME = "film.compiled.json"
-# 配音句间停顿规范：可听间隔补足到目标值——普通句 0.45–0.65s、段落/转折/
-# 片尾结论句（beat）0.75–0.95s，区间内按行 id 确定性伪随机取值（各处不同、
-# 同工程重跑一致）；已有更长间隔保留不压缩。旧参数 --pause-threshold/--pause-add
-# 或 film.voice.pause 显式给出时走旧规则（≤threshold 加 add）兼容。
+# 配音句间停顿规范（数值出处第 2 步）：可听间隔补足到目标区间，区间内按
+# 行 id 确定性伪随机取值（各处不同、同工程重跑一致）；已有更长间隔保留。
 PAUSE_NORMAL_S = (0.45, 0.65)
 PAUSE_BEAT_S = (0.75, 0.95)
-PAUSE_THRESHOLD_S = 0.5
-PAUSE_ADD_S = 0.15
 # 逐帧纯黑判定（signalstats 亮度 0–255，有限范围黑=16、全范围黑=0）：
 # 整幅纯黑 YAVG≤20 且 YMAX≤24；暗场景（星空/夜景）有亮点或底亮，
 # YMAX 或 YAVG 明显更高，不误报。有意黑场须 film.blackFrames 显式声明。
@@ -274,26 +267,9 @@ def wav_duration(p: Path):
 
 
 def discover_words(proj, step="validate"):
-    """词级时码定位：优先新 ASR 产物 audio/vo/words.json；
-    陈旧 audio/words.json 若与 vo 版不一致直接报错，绝不遮蔽新 ASR。"""
+    """词级时码只认 ASR 产物 audio/vo/words.json，不读旧位置。"""
     vo_words = proj / "audio/vo/words.json"
-    legacy = proj / "audio/words.json"
-    if vo_words.exists() and legacy.exists():
-        try:
-            same = json.loads(vo_words.read_text(encoding="utf-8")) == \
-                json.loads(legacy.read_text(encoding="utf-8"))
-        except Exception:
-            same = False
-        if not same:
-            raise StepError(step, "audio/words.json 与 audio/vo/words.json 不一致：陈旧词级时码会遮蔽新 ASR，"
-                            "删掉 audio/words.json（以 vo 版为准）或重跑 cn.py voice 后再校验")
-        return vo_words
-    if vo_words.exists():
-        return vo_words
-    if legacy.exists():
-        log(step, "警告: 词级时码在旧位置 audio/words.json（新 ASR 产物应在 audio/vo/words.json）")
-        return legacy
-    return None
+    return vo_words if vo_words.exists() else None
 
 
 def check_voice_products(proj, film, lines, step="validate"):
@@ -315,12 +291,10 @@ def check_voice_products(proj, film, lines, step="validate"):
     if set(starts) != set(line_ids):
         raise StepError(step, f"film.voice.starts 行集合 {sorted(starts)} 与 audio/lines.json {line_ids} 不一致"
                         "（starts 须与实际混音行一一对应，不多不少）")
-    pause = voice.get("pause")
-    if pause is not None:
-        if not isinstance(pause, dict) or \
-                any(not isinstance(pause.get(k, 0), (int, float)) or pause.get(k, 0) < 0
-                    for k in ("threshold", "add")):
-            raise StepError(step, "film.voice.pause 须为 {threshold:≥0, add:≥0}（句间停顿参数）")
+    if voice.get("pause") is not None:
+        raise StepError(step, "film.voice.pause 已删除：句间停顿只走现行区间规则（见第 2 步），删掉该字段重跑 cn.py voice")
+    if voice.get("noCaption") is not None:
+        raise StepError(step, "film.voice.noCaption 已合并进 noCaptionLines（一字段两种条目），改名后重跑 validate")
     vo = proj / "audio/vo"
     wav_durs, full_wav_durs = {}, {}
     prev_end, prev_id = 0.0, None
@@ -335,7 +309,7 @@ def check_voice_products(proj, film, lines, step="validate"):
         if not d or d <= 0:
             raise StepError(step, f"配音文件读不出时长（损坏？）: {wav}")
         # 样片截断：film.voice.clips={lineId: 秒} 声明该行只用前 N 秒（混音须同样截断），
-        # 截断点后口播词须用 voice.noCaption 明确标记，否则覆盖率审计报错。
+        # 截断点后口播词须用 voice.noCaptionLines 明确标记，否则覆盖率审计报错。
         clip = (voice.get("clips") or {}).get(lid)
         if clip is not None:
             if not isinstance(clip, (int, float)) or clip <= 0 or clip > d + 0.05:
@@ -379,7 +353,7 @@ def check_voice_products(proj, film, lines, step="validate"):
                 raise StepError(step, f"words.json 行 {lid} 词条非法: {w}")
             if s < prev_s - 0.01:
                 raise StepError(step, f"words.json 行 {lid} 词时码倒退: {w}")
-            if e > full_wav_durs[lid] + 0.25:  # 截断行 words 可超出 clips（noCaption 标记段）
+            if e > full_wav_durs[lid] + 0.25:  # 截断行 words 可超出 clips（noCaptionLines 标记段）
                 raise StepError(step, f"words.json 行 {lid} 词结束 {e}s 超出 wav 时长 {full_wav_durs[lid]:.2f}s"
                                 "（words 与 wav 不是同一版配音，重跑 cn.py voice ASR）")
             prev_s = s
@@ -407,14 +381,14 @@ def check_voice_products(proj, film, lines, step="validate"):
             raise StepError(step, f"配音 {lid}.wav 与 voice-manifest 哈希不符（换过 wav），重跑 cn.py voice ASR")
     # 无字幕标记合法性
     voice = film.get("voice") or {}
-    for lid in voice.get("noCaptionLines") or []:
-        if lid not in line_ids:
-            raise StepError(step, f"film.voice.noCaptionLines 含未知配音行 {lid}")
-    for r in voice.get("noCaption") or []:
-        if not isinstance(r, dict) or r.get("line") not in line_ids \
-                or not isinstance(r.get("startWord"), int) or not isinstance(r.get("endWord"), int) \
-                or not (0 <= r["startWord"] <= r["endWord"] < len(words[r["line"]])):
-            raise StepError(step, f"film.voice.noCaption 标记非法: {r}（须 {{line,startWord,endWord}} 且下标在该行词表内）")
+    for item in voice.get("noCaptionLines") or []:
+        if isinstance(item, str):
+            if item not in line_ids:
+                raise StepError(step, f"film.voice.noCaptionLines 含未知配音行 {item}")
+        elif not isinstance(item, dict) or item.get("line") not in line_ids \
+                or not isinstance(item.get("startWord"), int) or not isinstance(item.get("endWord"), int) \
+                or not (0 <= item["startWord"] <= item["endWord"] < len(words[item["line"]])):
+            raise StepError(step, f"film.voice.noCaptionLines 标记非法: {item}（须 lineId 字符串或 {{line,startWord,endWord}} 且下标在该行词表内）")
     return words, starts
 
 
@@ -431,8 +405,8 @@ def timeline_bridge(film, words, starts, lines=None):
         "film": film, "words": words, "starts": starts,
         "opts": {
             "dur": (film.get("meta") or {}).get("dur"),
-            "noCaptionLines": voice.get("noCaptionLines") or [],
-            "noCaptionRanges": voice.get("noCaption") or [],
+            "noCaptionLines": [x for x in (voice.get("noCaptionLines") or []) if isinstance(x, str)],
+            "noCaptionRanges": [x for x in (voice.get("noCaptionLines") or []) if isinstance(x, dict)],
             "shots": film.get("shots") or [],
             "theme": film.get("theme"),
             "asrLines": {ln["id"]: ln["asr"] for ln in (lines or [])
@@ -577,33 +551,6 @@ def cmd_validate(proj, film=None):
         compiled_p.unlink(missing_ok=True)
         raise
 
-
-def write_back_compiled(proj, result):
-    """旧版 main.js（只 fetch film.json）时把编译 t0/t1 回写 film.json captions
-    （只动 t0/t1/dwellException）；新版 main.js 默认读 film.compiled.json，
-    不回写，源 film.json 只留 clause 锚点。"""
-    film = load_film(proj)
-    main_js = proj / "main.js"
-    if main_js.exists() and "film.compiled.json" in main_js.read_text(encoding="utf-8", errors="ignore"):
-        return film
-    by_id = {c.get("id"): c for c in result["compiled_captions"]}
-    changed = False
-    for cap in film.get("captions", []):
-        comp = by_id.get(cap.get("id"))
-        if not comp:
-            continue
-        for field in ("t0", "t1"):
-            if cap.get(field) != comp.get(field):
-                cap[field] = comp[field]; changed = True
-        if comp.get("dwellException"):
-            if not cap.get("dwellException"):
-                cap["dwellException"] = True; changed = True
-        elif "dwellException" in cap:
-            del cap["dwellException"]; changed = True
-    if changed:
-        atomic_write_json(proj / "film.json", film)
-        log("validate", "编译字幕时码已回写 film.json captions t0/t1（clause 仍是源，手写偏差 >0.15s 会先报错）")
-    return film
 
 
 # ---------------------------------------------------------------- new
@@ -821,29 +768,19 @@ def normalize_words_file(words_p):
 
 def pause_target_s(line_id, beat=False):
     """句间停顿目标间隔：区间内按行 id 哈希确定性伪随机取值（同工程重跑
-    一致、各处不同，不用真随机）。普通句 0.45–0.65s，beat 句 0.75–0.95s。"""
+    一致、各处不同，不用真随机；区间数值见第 2 步）。"""
     lo, hi = PAUSE_BEAT_S if beat else PAUSE_NORMAL_S
     u = int(hashlib.sha256(f"{line_id}|{'beat' if beat else 'normal'}".encode())
             .hexdigest()[:8], 16) / 0xFFFFFFFF
     return round(lo + (hi - lo) * u, 3)
 
 
-def apply_sentence_pauses(starts, bounds, line_ids,
-                          threshold=None, add=None, beat_ids=None):
+def apply_sentence_pauses(starts, bounds, line_ids, beat_ids=None):
     """句间停顿规则（纯函数）：相邻配音行可听间隔（上一行末词结束 →
     下一行首词开口，含 starts）补足到该行目标间隔，只后移 starts；
     已有间隔 ≥ 目标（含超过区间上限）保留不动、不压缩。beat_ids 中的行
-    用 beat 档目标。显式传 threshold/add 时走旧规则（间隔 ≤threshold
-    加固定 add）兼容。返回 (新 starts, adjustments, gaps)：adjustments
+    用 beat 档目标。返回 (新 starts, adjustments, gaps)：adjustments
     只含实际后移处，gaps 含每处目标间隔与实际补量。"""
-    legacy = threshold is not None or add is not None
-    if legacy:
-        threshold = PAUSE_THRESHOLD_S if threshold is None else threshold
-        add = PAUSE_ADD_S if add is None else add
-        if not isinstance(threshold, (int, float)) or threshold < 0:
-            raise StepError("voice", f"停顿阈值 pause threshold={threshold} 非法（须为 ≥0 秒数）")
-        if not isinstance(add, (int, float)) or add < 0:
-            raise StepError("voice", f"停顿增量 pause add={add} 非法（须为 ≥0 秒数）")
     beat_ids = set(beat_ids or ())
     used_targets = set()
     new_starts, adjustments, gaps, shift = {}, [], [], 0.0
@@ -852,17 +789,13 @@ def apply_sentence_pauses(starts, bounds, line_ids,
         first, last = bounds[lid]
         if prev_id is not None:
             gap = (starts[lid] + shift + first) - prev_end
-            if legacy:
-                target, added = None, (add if gap <= threshold + 1e-9 else 0.0)
-                kind = "legacy"
-            else:
-                kind = "beat" if lid in beat_ids else "normal"
-                target = pause_target_s(lid, beat=lid in beat_ids)
-                lo, hi = PAUSE_BEAT_S if lid in beat_ids else PAUSE_NORMAL_S
-                while target in used_targets:  # 撞值确定性微调，保证每处不同
-                    target = round(lo + (target - lo + 0.011) % (hi - lo), 3)
-                used_targets.add(target)
-                added = round(target - gap, 6) if gap < target - 1e-9 else 0.0
+            kind = "beat" if lid in beat_ids else "normal"
+            target = pause_target_s(lid, beat=lid in beat_ids)
+            lo, hi = PAUSE_BEAT_S if lid in beat_ids else PAUSE_NORMAL_S
+            while target in used_targets:  # 撞值确定性微调，保证每处不同
+                target = round(lo + (target - lo + 0.011) % (hi - lo), 3)
+            used_targets.add(target)
+            added = round(target - gap, 6) if gap < target - 1e-9 else 0.0
             if added > 0:
                 shift = round(shift + added, 6)
                 adjustments.append({"after": prev_id, "before": lid, "kind": kind,
@@ -878,14 +811,12 @@ def apply_sentence_pauses(starts, bounds, line_ids,
     return new_starts, adjustments, gaps
 
 
-def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None):
+def apply_voice_pauses(proj, lines, words):
     """按停顿规则平移 film.voice.starts 并写回 film.json（幂等）。
 
-    默认新规则：普通句间隔补足到 0.45–0.65s、beat 句 0.75–0.95s（区间内
-    按行 id 确定性取值）。beat 句 = lines.json 标 pauseBefore:'beat' 的行
-    （段落转换/转折句）加片尾最后一行（结论句，标 pauseBefore:'normal'
-    可取消）。旧参数兼容：CLI --pause-threshold/--pause-add 或
-    film.voice.pause{threshold,add} 显式给出时走旧规则，删掉即迁移新规则。
+    普通句与 beat 句两档区间（数值见第 2 步，区间内按行 id 确定性取值）。
+    beat 句 = lines.json 标 pauseBefore:'beat' 的行（段落转换/转折句）
+    加片尾最后一行（结论句，标 pauseBefore:'normal' 可取消）。
     应用记录写 voice.pauseApplied（含 baseStarts 与每处 gaps）：starts 未被
     手改时重跑不重复叠加；规则/参数变化时从 baseStarts 重算；starts 被
     手改则以手改值为新基准。平移后超出片长报错且不写回。"""
@@ -901,15 +832,8 @@ def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None)
         log("voice", "警告: film.voice.starts 缺失或与 lines 不一致，跳过句间停顿平移"
                      "（填好 starts 后重跑 cn.py voice）")
         return None
-    declared = voice.get("pause") or {}
-    if not isinstance(declared, dict):
-        raise StepError("voice", "film.voice.pause 须为 {threshold,add} 对象")
-    legacy = pause_threshold is not None or pause_add is not None or bool(declared)
-    threshold = add = None
-    if legacy:
-        threshold = pause_threshold if pause_threshold is not None \
-            else declared.get("threshold", PAUSE_THRESHOLD_S)
-        add = pause_add if pause_add is not None else declared.get("add", PAUSE_ADD_S)
+    if voice.get("pause") is not None:
+        raise StepError("voice", "film.voice.pause 已删除：删掉该字段，停顿只走现行区间规则（见第 2 步）")
     beat_ids = []
     for i, l in enumerate(lines):
         pb = l.get("pauseBefore")
@@ -925,18 +849,17 @@ def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None)
             bounds[lid] = (float(ws[0][1]), float(ws[-1][2]))
         else:
             bounds[lid] = (0.0, wav_duration(proj / f"audio/vo/{lid}.wav") or 0.0)
-    mode = "legacy" if legacy else "range"
     applied = voice.get("pauseApplied") or {}
-    if applied.get("starts") == starts and applied.get("mode") == mode \
-            and applied.get("threshold") == threshold and applied.get("add") == add \
-            and applied.get("beatIds") == beat_ids:
+    if applied.get("starts") == starts and applied.get("beatIds") == beat_ids \
+            and applied.get("normalRange") == list(PAUSE_NORMAL_S) \
+            and applied.get("beatRange") == list(PAUSE_BEAT_S):
         log("voice", "句间停顿已应用，starts 未变，不重复叠加")
         return applied
     base = applied.get("baseStarts") if applied.get("starts") == starts else starts
     if not isinstance(base, dict) or set(base) != set(line_ids):
         base = starts
     new_starts, adjustments, gaps = apply_sentence_pauses(
-        base, bounds, line_ids, threshold, add, beat_ids=beat_ids)
+        base, bounds, line_ids, beat_ids=beat_ids)
     dur = (film.get("meta") or {}).get("dur")
     if isinstance(dur, (int, float)):
         for lid in line_ids:
@@ -945,24 +868,20 @@ def apply_voice_pauses(proj, lines, words, pause_threshold=None, pause_add=None)
                 raise StepError("voice", f"句间停顿平移后配音行 {lid} 结束 {end:.2f}s 超出片长 {dur}s，"
                                 "未写回 starts：调片长/starts 后重跑（片长按自然配音走，不删停顿凑时长）")
     voice["starts"] = new_starts
-    voice["pauseApplied"] = {"mode": mode, "threshold": threshold, "add": add,
-                             "normalRange": list(PAUSE_NORMAL_S),
+    voice["pauseApplied"] = {"normalRange": list(PAUSE_NORMAL_S),
                              "beatRange": list(PAUSE_BEAT_S), "beatIds": beat_ids,
                              "baseStarts": base, "starts": new_starts,
                              "adjustments": adjustments, "gaps": gaps}
     film["voice"] = voice
     atomic_write_json(film_p, film)
-    if legacy:
-        log("voice", f"句间停顿（旧规则）：间隔 ≤{threshold}s 加 {add}s，共 {len(adjustments)} 处，"
-                     "starts 已平移写回 film.json")
-    else:
-        log("voice", f"句间停顿：普通句补足 0.45–0.65s、beat 句 0.75–0.95s"
-                     f"（beat 行 {beat_ids or '无'}），共后移 {len(adjustments)} 处，"
-                     "starts 已平移写回 film.json")
+    log("voice", f"句间停顿：普通句补足 {PAUSE_NORMAL_S[0]}–{PAUSE_NORMAL_S[1]}s、"
+                 f"beat 句 {PAUSE_BEAT_S[0]}–{PAUSE_BEAT_S[1]}s"
+                 f"（beat 行 {beat_ids or '无'}），共后移 {len(adjustments)} 处，"
+                 "starts 已平移写回 film.json")
     return voice["pauseApplied"]
 
 
-def cmd_voice(proj, force=False, asr=True, pause_threshold=None, pause_add=None):
+def cmd_voice(proj, force=False, asr=True):
     """生成配音并 ASR 转写核对：产出 audio/vo/<id>.wav + dur.json + words.json，
     并写 voice-manifest.json 绑定 wav/words/lines 哈希（validate 据此核新鲜度）。
     --no-asr 已禁用：无词级时码不许进入校验/渲染。"""
@@ -1009,8 +928,7 @@ def cmd_voice(proj, force=False, asr=True, pause_threshold=None, pause_add=None)
     normalize_words_file(words_p)
     with timing_step("voice:pauses"):
         apply_voice_pauses(proj, lines,
-                           json.loads(words_p.read_text(encoding="utf-8")),
-                           pause_threshold, pause_add)
+                           json.loads(words_p.read_text(encoding="utf-8")))
     manifest = {
         "version": 1,
         "generatedAt": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1094,8 +1012,7 @@ def fingerprint(proj, film, a, b):
 
 def render_range(proj, film, a, b, out_mp4, step, size=None):
     """渲染 [a,b) 秒画面（无声）到 out_mp4。页面契约：?t0=&t1= 分段 +
-    ?film=film.compiled.json 编译后 film（main.js 应支持 film 参数；
-    未支持时靠 write_back_compiled 回写的 film.json 保证时码一致）。"""
+    ?film=film.compiled.json 编译后 film。"""
     require_core(step, "video.mjs")
     fps = (film.get("meta") or {}).get("fps", 30)
     workers = os.environ.get("WORKERS", "1")
@@ -1219,7 +1136,7 @@ def cmd_render(proj, low=False):
     result = cmd_validate(proj)          # 编译+审计+配音产物，fail-closed
     require_fonts(proj, step)
     require_page(proj, step)
-    film = write_back_compiled(proj, result)
+    film = result["compiled_film"]
     compiled = result["compiled_film"]
     dur = float((film.get("meta") or {}).get("dur") or 0)
     end = dur
@@ -1325,7 +1242,7 @@ def cmd_storyboard(proj):
     result = cmd_validate(proj)          # 先 validate（编译+审计），不过不分镜
     require_fonts(proj, "storyboard")
     require_page(proj, "storyboard")
-    film = write_back_compiled(proj, result)
+    film = result["compiled_film"]
     require_core("storyboard", "still.mjs")
     shots = film.get("shots", [])
     if not shots:
@@ -1350,46 +1267,10 @@ def cmd_storyboard(proj):
 
 
 def make_cover(frame_jpg, film, dest, step="cover"):
-    """首页即封面：默认直接产出指定时刻原帧，不另叠标题。
-    meta.cover.overlayTitle=true 仅供旧工程显式兼容叠加（黄块底 + 墨字 + 英文行）。"""
-    meta = film.get("meta") or {}
-    cover_opts = meta.get("cover") or {}
-    if cover_opts.get("overlayTitle") is not True:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if Path(frame_jpg).resolve() != Path(dest).resolve():
-            shutil.copyfile(frame_jpg, dest)
-        if not dest.exists() or dest.stat().st_size == 0:
-            raise StepError(step, f"封面未产出: {dest}")
-        return dest
-    title_zh = cover_opts.get("titleZh") or meta.get("titleZh") or ""
-    title_en = cover_opts.get("titleEn") or meta.get("titleEn") or ""
-    lines = [ln for ln in str(title_zh).split("|") if ln]
-    if not lines:
-        raise StepError(step, "meta.titleZh 缺失，封面无标题")
-    font = find_font()
-    if not font:
-        raise StepError(step, "找不到可用字体做封面标题（需 CJK 字体，如 Noto Sans CJK）")
-    size = int(cover_opts.get("size") or (132 if any(len(ln) > 6 for ln in lines) else 168))
-    y = int(cover_opts.get("y") or 430)
+    """首页即封面：直接产出指定时刻原帧，不叠标题。"""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmpdir = dest.parent / ".cover-tmp"; tmpdir.mkdir(exist_ok=True)
-    filters = []
-    for i, line in enumerate(lines):
-        tf = tmpdir / f"title-{i}.txt"
-        tf.write_text(line, encoding="utf-8")
-        filters.append(
-            f"drawtext=fontfile='{font}':textfile='{tf}':x=130:y={y + i * int(size * 1.22)}:"
-            f"fontsize={size}:fontcolor=0x0E0E0C:box=1:boxcolor=0xFFC21A:boxborderw=18")
-    if title_en:
-        tf = tmpdir / "title-en.txt"
-        tf.write_text(str(title_en), encoding="utf-8")
-        filters.append(
-            f"drawtext=fontfile='{font}':textfile='{tf}':x=124:"
-            f"y={y + len(lines) * int(size * 1.22) + 26}:fontsize=54:fontcolor=0xF7F5EF:"
-            "box=1:boxcolor=black@0.45:boxborderw=10")
-    run(["ffmpeg", "-y", "-loglevel", "error", "-i", frame_jpg,
-         "-vf", ",".join(filters), "-frames:v", "1", "-q:v", "2", dest], step)
-    shutil.rmtree(tmpdir, ignore_errors=True)
+    if Path(frame_jpg).resolve() != Path(dest).resolve():
+        shutil.copyfile(frame_jpg, dest)
     if not dest.exists() or dest.stat().st_size == 0:
         raise StepError(step, f"封面未产出: {dest}")
     return dest
@@ -1485,7 +1366,7 @@ def cmd_cover(proj, at=None, out=None):
     result = cmd_validate(proj)
     require_fonts(proj, "cover")
     require_page(proj, "cover")
-    film = write_back_compiled(proj, result)
+    film = result["compiled_film"]
     require_core("cover", "still.mjs")
     t = cover_at(result["compiled_film"], at)
     outdir = proj / "out"; outdir.mkdir(exist_ok=True)
@@ -1501,9 +1382,7 @@ def cmd_cover(proj, at=None, out=None):
     dests = make_cover_set(frame, result["compiled_film"], dest, step="cover",
                            version_siblings=out is None)
     frame.unlink(missing_ok=True)
-    overlay = ((result["compiled_film"].get("meta") or {}).get("cover") or {}).get("overlayTitle") is True
-    log("cover", f"封面三比例: {'、'.join(str(d) for d in dests)}（首页完成帧 {t:.2f}s"
-        + (" + 标题叠加）" if overlay else " 原帧裁切）"))
+    log("cover", f"封面三比例: {'、'.join(str(d) for d in dests)}（首页完成帧 {t:.2f}s 原帧裁切）")
     return dest
 
 
@@ -2398,10 +2277,6 @@ def main(argv=None):
         if name == "voice":
             p.add_argument("--no-asr", action="store_true",
                            help="已禁用：无 ASR 词级时码不许校验/渲染（传了直接报错）")
-            p.add_argument("--pause-threshold", type=float, default=None,
-                           help="旧规则句间停顿阈值秒（显式传才走旧规则；默认新规则见 steps/02-配音.md）")
-            p.add_argument("--pause-add", type=float, default=None,
-                           help="旧规则句间停顿增量秒（显式传才走旧规则）")
         if name == "render":
             p.add_argument("--low", action="store_true",
                            help="低清全片 640×360（整片时长，canvas 按此尺寸实际绘制；审过再渲全清）")
@@ -2457,9 +2332,7 @@ def main(argv=None):
             if args.cmd == "validate": cmd_validate(proj)
             elif args.cmd == "fonts": cmd_fonts(proj, args.force)
             elif args.cmd == "voice":
-                cmd_voice(proj, args.force, asr=not args.no_asr,
-                          pause_threshold=args.pause_threshold,
-                          pause_add=args.pause_add)
+                cmd_voice(proj, args.force, asr=not args.no_asr)
             elif args.cmd == "storyboard": cmd_storyboard(proj)
             elif args.cmd == "render": cmd_render(proj, low=args.low)
             elif args.cmd == "cover": cmd_cover(proj, at=args.at, out=args.out)

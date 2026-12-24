@@ -1,6 +1,6 @@
 // tests/timeline.test.mjs — lib/timeline.mjs 单元测试（node --test）
 // 依据 docs/CONTRACT.md：validateFilm / compileCaptions / captionTimingErrors /
-// SHOT_TYPES / CAPTION_PARAMS（规范参数锁定）。
+// SHOT_TYPES 与字幕规范参数（读 lib/packs.mjs 锁定）。
 //
 // 词级时码格式（lib 已文档化形状）：
 //   wordTimings = { [lineId]: [{word, start, end}, ...] }
@@ -21,6 +21,10 @@ const libPath = path.join(here, '..', 'lib', 'timeline.mjs');
 const libExists = existsSync(libPath);
 const lib = libExists ? await import(libPath) : null;
 const skip = libExists ? false : 'lib/timeline.mjs 尚未就绪（等待整合后运行）';
+const { PACKS, defaultTheme } = await import(path.join(here, '..', 'lib', 'packs.mjs'));
+// captionTimingErrors 须带 theme（fail-closed，与 cn.py 桥接传参一致）
+const captionTimingErrors = (caps, words, opts = {}) =>
+  lib.captionTimingErrors(caps, words, { theme: defaultTheme(PACKS['caption-news']), ...opts });
 
 // 本技能规范参数（CONTRACT「字幕规范参数」），逐项锁定，改动必须先经用户确认。
 const LOCKED_PARAMS = {
@@ -53,6 +57,7 @@ function validFilm() {
   // 字幕 clause 锚点（手写 t0/t1 只作编译缓存）、关键词至少一个可多个、en 必填、music 120 BPM。
   return {
     version: 1,
+    theme: defaultTheme(PACKS['caption-news']),
     meta: {
       titleZh: '月球背面', titleEn: 'The Far Side of the Moon',
       bugZh: '月球', dur: 12, fps: 30, width: 1920, height: 1080,
@@ -92,19 +97,15 @@ test('lib/timeline.mjs 存在且导出契约 API', () => {
     assert.equal(typeof lib[name], 'function', `应导出函数 ${name}`);
   }
   assert.ok(lib.SHOT_TYPES, '应导出 SHOT_TYPES');
-  assert.ok(lib.CAPTION_PARAMS, '应导出 CAPTION_PARAMS');
+  assert.ok(PACKS['caption-news'].caption.params, '默认包字幕参数在 packs');
 });
 
-test('CAPTION_PARAMS 规范参数锁定', { skip }, () => {
+test('默认包字幕参数规范锁定（packs 单一来源）', { skip }, () => {
   for (const [k, v] of Object.entries(LOCKED_PARAMS)) {
-    assert.deepEqual(lib.CAPTION_PARAMS[k], v, `CAPTION_PARAMS.${k} 应为 ${v}（规范，勿擅改）`);
+    assert.deepEqual(PACKS['caption-news'].caption.params[k], v, `caption.params.${k} 应为 ${v}（规范，勿擅改）`);
   }
-  // 若实现额外暴露字重/阴影/黄块间距，同样锁定本技能规范值：900 字重、无阴影。
-  const p = lib.CAPTION_PARAMS;
-  if ('zhWeight' in p) assert.equal(p.zhWeight, 900);
-  if ('fontWeight' in p) assert.equal(p.fontWeight, 900);
-  if ('shadow' in p) assert.ok(!p.shadow, '字幕无阴影（防重影）');
-  if ('shadowBlur' in p) assert.equal(p.shadowBlur, 0, '字幕无阴影（防重影）');
+  const p = PACKS['caption-news'].caption.params;
+  assert.equal(p.shadowBlur, 20, '单层 20px 软阴影（防重影）');
 });
 
 test('SHOT_TYPES 覆盖契约全部镜头类型', { skip }, () => {
@@ -244,17 +245,17 @@ test('captionTimingErrors：对齐无误，错位被检出', { skip }, () => {
     { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
   ];
   const good = asArray(lib.compileCaptions(film, WORDS));
-  const goodErrs = lib.captionTimingErrors(good, { L01: WORDS.L01 });
+  const goodErrs = captionTimingErrors(good, { L01: WORDS.L01 });
   assert.ok(Array.isArray(goodErrs), 'captionTimingErrors 应返回数组');
   assert.deepEqual(goodErrs, [], `对齐字幕不应报错：${JSON.stringify(goodErrs)}`);
 
   // 整体后移 0.8 秒：字幕晚于配音出现、句后拖太久，必须检出。
   const shifted = good.map((c) => ({ ...c, t0: c.t0 + 0.8, t1: c.t1 + 0.8 }));
-  assert.ok(lib.captionTimingErrors(shifted, { L01: WORDS.L01 }).length > 0, '后移 0.8 秒应被检出');
+  assert.ok(captionTimingErrors(shifted, { L01: WORDS.L01 }).length > 0, '后移 0.8 秒应被检出');
 
   // 字幕在配音说完前消失，必须检出。
   const cutShort = good.map((c) => ({ ...c, t1: 3.6 }));
-  assert.ok(lib.captionTimingErrors(cutShort, { L01: WORDS.L01 }).length > 0, '提前消失应被检出');
+  assert.ok(captionTimingErrors(cutShort, { L01: WORDS.L01 }).length > 0, '提前消失应被检出');
 });
 
 test('asr 预期形：整行 clause 锚词为登记误听形时 en 写正确原句放行', { skip }, () => {
@@ -264,10 +265,10 @@ test('asr 预期形：整行 clause 锚词为登记误听形时 en 写正确原�
   ];
   const words = { L01: [['Lies', 0.3, 0.5], ['leak', 0.5, 0.8], ['Vostock.', 0.8, 1.5]] };
   const caps = asArray(lib.compileCaptions(film, words));
-  assert.ok(lib.captionTimingErrors(caps, words).some(e => e.includes('词不对应')),
+  assert.ok(captionTimingErrors(caps, words).some(e => e.includes('词不对应')),
     '未登记 asr 预期时误听形应报错');
   assert.deepEqual(
-    lib.captionTimingErrors(caps, words, {
+    captionTimingErrors(caps, words, {
       asrLines: { L01: 'Lies leak Vostock.' },
       lineTexts: { L01: 'It lies Lake Vostok.' },
     }), [],
@@ -284,7 +285,7 @@ test('连续口播封顶停留属例外：下一句紧跟时不报停留不足',
                         ['faces', 3.65, 4.1], ['Earth', 4.1, 4.6]] };
   const caps = asArray(lib.compileCaptions(film, words));
   assert.equal(caps[0].dwellException, true, '封顶停留应记例外');
-  assert.deepEqual(lib.captionTimingErrors(caps, words), [], '连续口播封顶不应报错');
+  assert.deepEqual(captionTimingErrors(caps, words), [], '连续口播封顶不应报错');
 });
 
 test('compileCaptions 接受words.json 元组格式（兼容性缺口）', { skip }, () => {
@@ -315,20 +316,20 @@ test('长句优先缩小保持一句一条：fit≥0.82 放行，超下限才拆
 
 test('字幕审计强制：无 clause 报错、提前量容差±0.15、手写时码受检', { skip }, () => {
   const noAnchor = [{ id: 'c1', t0: 1.8, t1: 4.4, zh: '月球，{升起}', en: 'The Moon rises' }];
-  assert.ok(lib.captionTimingErrors(noAnchor, { L01: WORDS.L01 }).some(e => e.includes('clause')), '无锚点手写时码应报错');
+  assert.ok(captionTimingErrors(noAnchor, { L01: WORDS.L01 }).some(e => e.includes('clause')), '无锚点手写时码应报错');
   const film = validFilm();
   film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.9, t1: 4.4, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' }];
   // 手写 t0 提前 0.9s：审计报错；compileCaptions 对偏差 >0.15s 的手写值直接抛错
-  assert.ok(lib.captionTimingErrors(film.captions, { L01: WORDS.L01 }).length > 0, '提前过量应报错');
+  assert.ok(captionTimingErrors(film.captions, { L01: WORDS.L01 }).length > 0, '提前过量应报错');
   assert.throws(() => lib.compileCaptions(film, WORDS), /手写 t0/, '手写偏差过大应抛错');
   delete film.captions[0].t0; delete film.captions[0].t1;
   const caps = asArray(lib.compileCaptions(film, WORDS));
   approx(caps[0].t0, 1.8, 'compileCaptions 覆盖手写 t0');
   // 提前量偏差 0.1s 在容差内放行，0.3s 报错
   const within = caps.map(c => ({ ...c, t0: c.t0 - 0.1 }));
-  assert.deepEqual(lib.captionTimingErrors(within, { L01: WORDS.L01 }), [], '±0.15 内应放行');
+  assert.deepEqual(captionTimingErrors(within, { L01: WORDS.L01 }), [], '±0.15 内应放行');
   const beyond = caps.map(c => ({ ...c, t0: c.t0 - 0.3 }));
-  assert.ok(lib.captionTimingErrors(beyond, { L01: WORDS.L01 }).length > 0, '超容差应报错');
+  assert.ok(captionTimingErrors(beyond, { L01: WORDS.L01 }).length > 0, '超容差应报错');
   // voice.starts 偏移：词时码行相对时间 + 起点
   const caps2 = asArray(lib.compileCaptions(film, { lines: WORDS, starts: { L01: 10 } }));
   approx(caps2[0].t0, 11.8, 'starts 偏移 t0');
@@ -380,23 +381,23 @@ test('探针 S7：覆盖率/锚词文本/末条 t1 上限', { skip }, () => {
     { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, zh: '月球的另一面，{从不朝向}地球', en: 'The Moon never faces Earth' },
   ];
   const caps = asArray(lib.compileCaptions(film, { L01: WORDS.L01 }));
-  assert.deepEqual(lib.captionTimingErrors(caps, { L01: WORDS.L01 }), []);
+  assert.deepEqual(captionTimingErrors(caps, { L01: WORDS.L01 }), []);
   // 只锚部分口播：L02 整行无字幕 → 覆盖率报错；明确标记 noCaptionLines 才放行
-  assert.ok(lib.captionTimingErrors(caps, WORDS).some(e => e.includes('无字幕覆盖')));
-  assert.deepEqual(lib.captionTimingErrors(caps, WORDS, { noCaptionLines: ['L02'] }), []);
+  assert.ok(captionTimingErrors(caps, WORDS).some(e => e.includes('无字幕覆盖')));
+  assert.deepEqual(captionTimingErrors(caps, WORDS, { noCaptionLines: ['L02'] }), []);
   // 锚错词：en 与锚词不对应
   const wrong = caps.map(c => ({ ...c, en: 'Something else entirely now' }));
-  assert.ok(lib.captionTimingErrors(wrong, { L01: WORDS.L01 }).some(e => e.includes('词不对应')));
+  assert.ok(captionTimingErrors(wrong, { L01: WORDS.L01 }).some(e => e.includes('词不对应')));
   // 末条 t1 任意延长到片尾 → 报错
   const extended = caps.map(c => ({ ...c, t1: 11.5 }));
-  assert.ok(lib.captionTimingErrors(extended, { L01: WORDS.L01 }).some(e => e.includes('末条')));
+  assert.ok(captionTimingErrors(extended, { L01: WORDS.L01 }).some(e => e.includes('末条')));
   // 数字词与数字互认：en 用数字、锚词拼写
   const numFilm = validFilm();
   numFilm.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 3 },
     zh: '少了，{三成}', en: 'It lost 30 percent' }];
   const numWords = { L01: [W('It', 1, 1.2), W('lost', 1.2, 1.6), W('thirty', 1.6, 2.0), W('percent', 2.0, 2.5)] };
   const numCaps = asArray(lib.compileCaptions(numFilm, numWords));
-  assert.deepEqual(lib.captionTimingErrors(numCaps, numWords), []);
+  assert.deepEqual(captionTimingErrors(numCaps, numWords), []);
 });
 
 test('探针：短分句停留例外（延至下一条 t0 前 + dwellException 留痕）', { skip }, () => {
@@ -411,7 +412,7 @@ test('探针：短分句停留例外（延至下一条 t0 前 + dwellException �
   // c1 朗读 0.6s：t0=1.8，t1 本为 3.0（停留1.2）→ 延至 t0+1.8=3.6（下一条 t0=3.8 前）
   approx(caps[0].t1, 3.6, '短分句 t1 延长');
   assert.equal(caps[0].dwellException, true);
-  assert.deepEqual(lib.captionTimingErrors(caps, words), []);
+  assert.deepEqual(captionTimingErrors(caps, words), []);
 });
 
 test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复素材', { skip }, () => {
@@ -557,18 +558,20 @@ test('探针 S9：直接调 core/render/video.mjs 被校验钩子拦下', { skip
   }
 });
 
-test('blackFrames/flickerAllow 声明与 voice.pause 格式校验', { skip }, () => {
+test('blackFrames/flickerAllow 声明校验；voice.pause 已删除出现即报错', { skip }, () => {
   const ok = validFilm();
   ok.blackFrames = [{ a: 1, b: 1.5, reason: '有意黑场' }];
   ok.flickerAllow = [{ a: 2, b: 2.5, reason: '有意闪烁' }];
-  ok.voice.pause = { threshold: 0.5, add: 0.15 };
   assert.equal(lib.validateFilm(ok).ok, true, JSON.stringify(lib.validateFilm(ok).errors));
   const bad = validFilm();
   bad.blackFrames = [{ a: 1.5, b: 1 }];
-  bad.voice.pause = { threshold: -1 };
+  bad.voice.pause = { threshold: 0.5, add: 0.15 };
   const r = lib.validateFilm(bad);
   assert.ok(r.errors.some(e => e.includes('blackFrames')));
-  assert.ok(r.errors.some(e => e.includes('voice.pause')));
+  assert.ok(r.errors.some(e => e.includes('voice.pause 已删除')));
+  const noTheme = validFilm(); delete noTheme.theme;
+  assert.ok(lib.validateFilm(noTheme).errors.some(e => e.includes('film.theme 缺失')),
+    '无 theme 旧工程 validate 报错并说清补法');
 });
 
 test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留痕', { skip }, () => {
@@ -582,11 +585,11 @@ test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留�
   approx(caps[0].t1, 3.0, 't1 钳制到镜头切点，不挂新镜头');
   // 停留 1.2s < 朗读0.8+0.6：钳制优先，记 dwellException，审计（带 shots）放行
   assert.equal(caps[0].dwellException, true, '切点钳制致停留不足应记例外');
-  assert.deepEqual(lib.captionTimingErrors(caps, words, { shots: film.shots }), [],
+  assert.deepEqual(captionTimingErrors(caps, words, { shots: film.shots }), [],
     '带切点审计应放行钳制结果');
   // 人工把 t1 延过切点：审计须报错
   const crossed = caps.map(c => ({ ...c, t1: 3.3 }));
-  assert.ok(lib.captionTimingErrors(crossed, words, { shots: film.shots }).length > 0,
+  assert.ok(captionTimingErrors(crossed, words, { shots: film.shots }).length > 0,
     't1 跨切点应被审计检出');
   // 朗读中途切镜不截断：朗读 2.0–4.0 跨切点 3.0，t1 仍为句末+0.4
   const film2 = validFilm();
@@ -602,7 +605,7 @@ test('字幕句后保留不跨镜头切点：钳制优先于停留，例外留�
   const caps3 = asArray(lib.compileCaptions(film, words3));
   approx(caps3[0].t1, 3.0, '长朗读 t1 同样钳制到切点');
   assert.equal(caps3[0].dwellException, true);
-  assert.deepEqual(lib.captionTimingErrors(caps3, words3, { shots: film.shots }), []);
+  assert.deepEqual(captionTimingErrors(caps3, words3, { shots: film.shots }), []);
 });
 
 test('ASR 将小数拆分为独立 token（如 "25" 与 ".9"）时应与 "25.9" 对应', { skip }, () => {
@@ -614,7 +617,7 @@ test('ASR 将小数拆分为独立 token（如 "25" 与 ".9"）时应与 "25.9" 
     L01: [W('25', 0.0, 0.24), W('.9', 0.24, 1.16), W('billion', 1.16, 1.72), W('kilometers', 1.72, 2.26), W('away.', 2.26, 2.86)],
   };
   const caps = asArray(lib.compileCaptions(film, words));
-  assert.deepEqual(lib.captionTimingErrors(caps, words, { shots: film.shots }), []);
+  assert.deepEqual(captionTimingErrors(caps, words, { shots: film.shots }), []);
 });
 
 test('卫星素材复用：同素材不同期不计、同一期重复仍计上限', { skip }, () => {

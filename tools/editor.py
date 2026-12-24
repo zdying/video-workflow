@@ -60,23 +60,6 @@ def strip_comments(obj):
 
 # ---------------------------------------------------------------- 数据准备
 
-def default_theme(skill, meta):
-    """无 theme 的工程：复制当前风格包默认整份（node 读 lib/packs.mjs，
-    唯一来源；读不到直接报错，不回退模板副本）。"""
-    script = (
-        "import {resolvePack, defaultTheme} from './lib/packs.mjs';"
-        f"const meta={json.dumps(meta or {}, ensure_ascii=False)};"
-        "const r=resolvePack(meta,{});"
-        "if(r.error){console.error(r.error);process.exit(1)}"
-        "console.log(JSON.stringify(defaultTheme(r.pack)))"
-    )
-    r = subprocess.run(["node", "--input-type=module", "-e", script],
-                       cwd=skill, capture_output=True, text=True, timeout=30)
-    if r.returncode != 0:
-        raise RuntimeError(f"读主题默认失败（lib/packs.mjs）：{r.stderr.strip()[-300:]}")
-    return json.loads(r.stdout.strip().splitlines()[-1])
-
-
 def caption_timing(proj, film):
     """字幕 t0/t1：优先 film.compiled.json，其次 film.json 自带，
     都没有就按 voice.starts 估（编辑器能打开，正式时码仍以 validate 编译为准）。"""
@@ -95,7 +78,7 @@ def caption_timing(proj, film):
     out = []
     for i, c in enumerate(caps):
         cap = copy.deepcopy(c)
-        cap["zh"] = str(cap.get("zh", "")).replace("|", "")
+        cap["zh"] = str(cap.get("zh", ""))
         t0, t1 = timing.get(cap.get("id"), (cap.get("t0"), cap.get("t1")))
         if not isinstance(t0, (int, float)):
             line = (cap.get("clause") or {}).get("line")
@@ -256,6 +239,9 @@ def make_mix(proj):
 
 def build_editor_data(proj, skill):
     film = load_json(proj / "film.json")
+    if not film.get("theme"):
+        raise RuntimeError("film.json 缺 theme：新建工程由 cn.py new 从 lib/packs.mjs 整份复制默认；"
+                           "已有工程把当前包 defaultTheme 整份副本补进 film.json 再启动编辑器")
     captions, estimated = caption_timing(proj, film)
     meta = copy.deepcopy(film.get("meta") or {})
     cover_in = (meta.get("cover") or {}).get("ratios") or {}
@@ -271,8 +257,7 @@ def build_editor_data(proj, skill):
         "meta": meta,
         "shots": copy.deepcopy(film.get("shots") or []),
         "captions": captions,
-        "theme": copy.deepcopy(film["theme"]) if film.get("theme")
-                 else default_theme(skill, meta),
+        "theme": copy.deepcopy(film["theme"]),
         "cover": cover,
         "thumbs": thumbs,
         "hasAudio": (proj / ".editor" / "mix.mp3").exists(),

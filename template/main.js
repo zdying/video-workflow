@@ -84,7 +84,7 @@ window.registerShot = registerShot;
   const engine = lib.createEngine(canvas, film, { customShots, registerShot, baseURL: location.href });
   const dur = film.meta?.dur || Math.max(...film.shots.map(s => s.b));
   window.DUR = T1 != null ? T1 - T0 : dur;
-  window.LOOK = engine.look;
+  window.PACK = engine.pack;
   window.render = async t => { if (engine.preload) await engine.preload(T0 + t); engine.render(T0 + t); };
   window.TEXTS = () => (typeof engine.texts === 'function' ? engine.texts() : []);
   window.EV = typeof engine.events === 'function' ? engine.events() : [];

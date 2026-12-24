@@ -1,5 +1,5 @@
 // tests/packs.test.mjs — 风格包与效果登记（node --test）
-// 规范见 docs/PACKS.md：默认包、meta.look 兼容映射、未知包报错、
+// 规范见 docs/PACKS.md：默认包、meta.pack 选包（meta.look 已删除）、未知包报错、
 // 原生效果异包报错、客串声明与限额、登记表覆盖全部镜头类型。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,18 +8,16 @@ import fs from 'node:fs';
 import { validateFilm, SHOT_TYPES } from '../lib/timeline.mjs';
 import { createEngine } from '../lib/caption-news.js';
 
-test('默认包：不写 pack/look 即 caption-news', () => {
+test('默认包：不写 pack 即 caption-news', () => {
   const r = resolvePack({});
   assert.equal(r.packId, 'caption-news');
-  assert.equal(r.lookName, 'ledger');
   assert.equal(r.pack, PACKS['caption-news']);
 });
 
-test('meta.look 兼容映射：ledger→caption-news，aurora-night→aurora-night', () => {
-  assert.equal(resolvePack({ look: 'ledger' }).packId, 'caption-news');
-  const aurora = resolvePack({ look: 'aurora-night' });
+test('meta.pack 选变体包；meta.look 已删除，出现即报错', () => {
+  assert.match(resolvePack({ look: 'ledger' }).error, /meta\.look 已删除/);
+  const aurora = resolvePack({ pack: 'aurora-night' });
   assert.equal(aurora.packId, 'aurora-night');
-  assert.equal(aurora.lookName, 'aurora-night');
   assert.deepEqual(aurora.pack.inherits, ['caption-news']);
   // 变体包只换 tokens，语法与母包共用同一份参数
   assert.equal(aurora.pack.caption.params, PACKS['caption-news'].caption.params);
@@ -27,15 +25,9 @@ test('meta.look 兼容映射：ledger→caption-news，aurora-night→aurora-nig
   assert.notEqual(aurora.pack.tokens, PACKS['caption-news'].tokens);
 });
 
-test('meta.pack 选包；pack 与 look 一致可同写', () => {
-  assert.equal(resolvePack({ pack: 'aurora-night' }).packId, 'aurora-night');
-  assert.equal(resolvePack({ pack: 'caption-news', look: 'ledger' }).packId, 'caption-news');
-});
-
-test('未知包/未知 look/pack 与 look 不一致：报错不回退', () => {
+test('未知包/meta.look 残留：报错不回退', () => {
   assert.match(resolvePack({ pack: 'news-package' }).error, /未知风格包/);
-  assert.match(resolvePack({ look: 'neon' }).error, /未知 look/);
-  assert.match(resolvePack({ pack: 'aurora-night', look: 'ledger' }).error, /不一致/);
+  assert.match(resolvePack({ pack: 'caption-news', look: 'ledger' }).error, /meta\.look 已删除/);
 });
 
 test('登记表完整性：每个镜头类型都有登记条目', () => {
@@ -81,6 +73,7 @@ test('原生效果：所属包与继承变体包可用，异包报错；未登�
 function minimalFilm(meta = {}, shots = []) {
   return {
     version: 1,
+    theme: defaultTheme(PACKS[meta.pack] || PACKS['caption-news']),
     meta: { titleZh: '示例', titleEn: 'EXAMPLE', bugZh: '示例',
       dur: 6, fps: 30, width: 1920, height: 1080, ...meta },
     shots,
@@ -95,7 +88,7 @@ test('validateFilm：未知包硬报错，stats.pack 记当前包', () => {
   const bad = validateFilm(minimalFilm({ pack: 'nope' }));
   assert.equal(bad.ok, false);
   assert.match(bad.errors.join('\n'), /未知风格包/);
-  const aurora = validateFilm(minimalFilm({ look: 'aurora-night' }));
+  const aurora = validateFilm(minimalFilm({ pack: 'aurora-night' }));
   assert.equal(aurora.stats.pack, 'aurora-night');
   const dflt = validateFilm(minimalFilm());
   assert.equal(dflt.stats.pack, 'caption-news');
@@ -135,29 +128,27 @@ function mockCanvas() {
   return canvas;
 }
 function engineFilm(meta = {}) {
+  const pack = PACKS[meta.pack] || PACKS['caption-news'];
   return { version: 1, meta: { titleZh: '示例', titleEn: 'EXAMPLE', bugZh: '示例',
     bugTopicZh: '示例', dur: 4, fps: 30, width: 1920, height: 1080, ...meta },
+    theme: defaultTheme(pack),
     shots: [{ id: 's', a: 0, b: 4, type: 'ledger', params: { rows: [] } }], captions: [] };
 }
 
-test('引擎选包：默认 caption-news，look 兼容映射，未知包抛错', () => {
+test('引擎选包：默认 caption-news，meta.pack 选包，未知包/meta.look 抛错', () => {
   const dflt = createEngine(mockCanvas(), engineFilm(), { autoRedraw: false });
   assert.equal(dflt.pack, 'caption-news');
-  assert.equal(dflt.look, 'ledger');
-  const aurora = createEngine(mockCanvas(), engineFilm({ look: 'aurora-night' }), { autoRedraw: false });
+  assert.equal(dflt.tokens.name, 'ledger');
+  const aurora = createEngine(mockCanvas(), engineFilm({ pack: 'aurora-night' }), { autoRedraw: false });
   assert.equal(aurora.pack, 'aurora-night');
-  assert.equal(aurora.look, 'aurora-night');
-  const byPack = createEngine(mockCanvas(), engineFilm({ pack: 'aurora-night' }), { autoRedraw: false });
-  assert.equal(byPack.pack, 'aurora-night');
+  assert.equal(aurora.tokens.name, 'aurora-night');
   assert.throws(() => createEngine(mockCanvas(), engineFilm({ pack: 'nope' })), /未知风格包/);
-  assert.throws(() => createEngine(mockCanvas(), engineFilm({ look: 'neon' })), /未知 look/);
+  assert.throws(() => createEngine(mockCanvas(), engineFilm({ look: 'ledger' })), /meta\.look 已删除/);
 });
 
-test('卫星简报包：画面语法独立、所有风格包共用同一套大字幕，look 兼容映射', () => {
+test('卫星简报包：画面语法独立、所有风格包共用同一套大字幕', () => {
   const r = resolvePack({ pack: 'satellite-briefing' });
   assert.equal(r.packId, 'satellite-briefing');
-  assert.equal(r.lookName, 'satellite-briefing');
-  assert.equal(resolvePack({ look: 'satellite-briefing' }).packId, 'satellite-briefing');
   // 字幕统一：形态、字号版式、入场高亮参数与字幕新闻一致，只换皮肤色
   const base = PACKS['caption-news'].caption;
   assert.equal(r.pack.caption.form, 'chunk-card');
@@ -186,25 +177,23 @@ test('卫星简报包：画面语法独立、所有风格包共用同一套大�
 
 // ---------- 主题配置 theme（单片整份副本） ----------
 
-test('theme：无 theme 回退当前包默认整份副本（旧工程兼容）', () => {
+test('theme：无 theme 报错并说清补法，不回退；defaultTheme 给整份副本', () => {
   const pack = PACKS['caption-news'];
-  const r = resolveTheme({}, pack);
-  assert.deepEqual(r.errors, []);
-  assert.deepEqual(r.theme.caption, { ...pack.caption.params });
-  assert.deepEqual(r.theme.colors, { ...THEME_COLORS });
-  // 卫星包无 theme 回退卫星皮肤色，不串默认包颜色
-  const sat = resolveTheme({}, PACKS['satellite-briefing']);
-  assert.equal(sat.theme.caption.honey, PACKS['satellite-briefing'].caption.params.honey);
+  assert.match(resolveTheme({}, pack).errors.join('\n'), /film\.theme 缺失/);
+  assert.match(resolveTheme({ theme: null }, pack).errors.join('\n'), /film\.theme 缺失/);
+  const theme = defaultTheme(pack);
+  assert.deepEqual(theme.caption, { ...pack.caption.params });
+  assert.deepEqual(theme.colors, { ...THEME_COLORS });
   // 副本可改且不污染全局默认
-  r.theme.caption.enSize = 99;
+  theme.caption.enSize = 99;
   assert.equal(pack.caption.params.enSize, 44);
 });
 
-test('theme：template/film.json 带整份默认副本且与代码默认逐项一致', () => {
+test('theme：template 不带副本（单一来源 packs），cn.py new 注入整份默认', () => {
   const tpl = JSON.parse(fs.readFileSync(new URL('../template/film.json', import.meta.url), 'utf8'));
-  const r = resolveTheme(tpl, PACKS['caption-news']);
+  assert.equal(tpl.theme, undefined, '模板不得再抄一份 theme 默认');
+  const r = resolveTheme({ theme: defaultTheme(PACKS['caption-news']) }, PACKS['caption-news']);
   assert.deepEqual(r.errors, []);
-  assert.deepEqual(r.theme, defaultTheme(PACKS['caption-news']));
 });
 
 test('theme：缺字段/类型错/未知字段报错，不静默补齐', () => {
@@ -218,11 +207,10 @@ test('theme：缺字段/类型错/未知字段报错，不静默补齐', () => {
   const unknown = defaultTheme(pack); unknown.caption.enSzie = 44;
   assert.match(resolveTheme({ theme: unknown }, pack).errors.join('\n'), /theme\.caption\.enSzie 未知字段/);
   assert.match(resolveTheme({ theme: 'dark' }, pack).errors.join('\n'), /film\.theme 必须是对象/);
-  assert.deepEqual(resolveTheme({ theme: null }, pack).errors, []); // null 视同无 theme（桥接传参）
   assert.match(resolveTheme({ theme: { caption: defaultTheme(pack).caption } }, pack).errors.join('\n'), /theme\.colors 必须是对象/);
 });
 
-test('theme：引擎读副本（改 enSize 生效），坏 theme 抛错，无 theme 照常', () => {
+test('theme：引擎读副本（改 enSize 生效），坏 theme/无 theme 抛错', () => {
   const film = engineFilm();
   const dflt = createEngine(mockCanvas(), film, { autoRedraw: false });
   assert.equal(dflt.theme.caption.enSize, 44);
@@ -239,6 +227,8 @@ test('theme：引擎读副本（改 enSize 生效），坏 theme 抛错，无 th
   bad.theme = defaultTheme(PACKS['caption-news']);
   bad.theme.caption.zhSize = 'big';
   assert.throws(() => createEngine(mockCanvas(), bad, { autoRedraw: false }), /theme\.caption\.zhSize.*必须是数字/);
+  const noTheme = engineFilm(); delete noTheme.theme;
+  assert.throws(() => createEngine(mockCanvas(), noTheme, { autoRedraw: false }), /film\.theme 缺失/);
 });
 
 test('theme：validateFilm 校验 theme 并读副本参数', () => {

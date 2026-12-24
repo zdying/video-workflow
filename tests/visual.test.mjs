@@ -1,12 +1,17 @@
 // tests/visual.test.mjs — 视觉系统锁定（node --test）
-// 默认视觉 = 账本 ledger（#151512 + 色义 + 暖调色）；深蓝星尘只是具名预设
-// look:'aurora-night'，须显式选用。选题 kind 不在共享库，在示例工程
+// 默认视觉 = 账本 ledger（#151512 + 色义 + 暖调色）；深蓝星尘是变体包
+// pack:'aurora-night'，须显式选用。选题 kind 不在共享库，在示例工程
 // examples/rebuild-aurora/custom.js 注册；地图/文件 fail-closed（无真实底图/
 // bbox 抛错）；freeze 时间码 chip 默认开；字幕本技能规范参数锁定。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createEngine, CAPTION_PARAMS, VISUAL_PARAMS, LOOKS, TRANSITIONS, FLASH_PARAMS } from '../lib/caption-news.js';
+import { createEngine } from '../lib/caption-news.js';
+import { PACKS, defaultTheme } from '../lib/packs.mjs';
+const CAPTION_PARAMS = PACKS['caption-news'].caption.params;
+const VISUAL_PARAMS = PACKS['caption-news'].tokens;
+const TRANSITIONS = PACKS['caption-news'].transitions;
+const FLASH_PARAMS = PACKS['caption-news'].grade.flash;
 
 function mockCanvas(width = 1920, height = 1080) {
   const calls = [];
@@ -39,10 +44,11 @@ const stylesOf = calls => calls.filter(c => c[0] === 'set').map(c => String(c[2]
 const textsOf = calls => calls.filter(c => c[0] === 'fillText').map(c => String(c[1]));
 
 function filmWith(shots, captions = [], meta = {}) {
+  const pack = PACKS[meta.pack] || PACKS['caption-news'];
   return { version: 1, meta: {
     titleZh: '示例', titleEn: 'EXAMPLE', bugZh: '示例新闻', bugTopicZh: '示例',
     dur: 40, fps: 30, width: 1920, height: 1080, ...meta,
-  }, shots, captions };
+  }, theme: defaultTheme(pack), shots, captions };
 }
 function engineFor(shots, captions, opts = {}) {
   const { canvas, calls } = mockCanvas(opts.canvasWidth, opts.canvasHeight);
@@ -54,8 +60,7 @@ function engineFor(shots, captions, opts = {}) {
 }
 const LEDGER_SHOT = [{ id: 's', a: 0, b: 4, type: 'ledger', params: { rows: [] } }];
 
-test('默认视觉 = 账本 ledger（VISUAL_PARAMS 恒为 ledger）', () => {
-  assert.equal(VISUAL_PARAMS, LOOKS.ledger);
+test('默认视觉 = 账本 ledger（默认包 tokens）', () => {
   assert.equal(VISUAL_PARAMS.name, 'ledger');
   assert.equal(VISUAL_PARAMS.bgMid, '#151512');
   assert.equal(VISUAL_PARAMS.starCount, 0, '默认无星尘');
@@ -68,19 +73,19 @@ test('默认视觉 = 账本 ledger（VISUAL_PARAMS 恒为 ledger）', () => {
     '色义：honey=要点/增益、red=损失、grey=标签、#5E5C55=不重要的条');
   assert.equal(VISUAL_PARAMS.particleSlope, 0, '粒子默认水平流');
   assert.ok(Object.isFrozen(VISUAL_PARAMS));
-  assert.equal(engineFor(LEDGER_SHOT).engine.look, 'ledger', '不写 look 即 ledger');
+  assert.equal(engineFor(LEDGER_SHOT).engine.tokens.name, 'ledger', '不写 pack 即 ledger');
 });
 
-test('aurora-night 是显式预设，不是默认；未知 look 抛错', () => {
-  const A = LOOKS['aurora-night'];
+test('aurora-night 是显式变体包，不是默认；meta.look 抛错', () => {
+  const A = PACKS['aurora-night'].tokens;
   assert.equal(A.bgMid, '#0B1020');
   assert.equal(A.starCount, 200);
   assert.equal(A.panelAlpha, 0.08);
   assert.equal(A.rowBarWidth, 26);
   assert.equal(A.scanAlpha, 0.16);
   assert.deepEqual([...A.accents], ['#3DFF7A', '#FF5A5A', '#5AA2FF', '#FF8FD6', '#FFC21A']);
-  assert.equal(engineFor(LEDGER_SHOT, [], { meta: { look: 'aurora-night' } }).engine.look, 'aurora-night');
-  assert.throws(() => engineFor(LEDGER_SHOT, [], { meta: { look: 'nope' } }), /未知 look/);
+  assert.equal(engineFor(LEDGER_SHOT, [], { meta: { pack: 'aurora-night' } }).engine.tokens.name, 'aurora-night');
+  assert.throws(() => engineFor(LEDGER_SHOT, [], { meta: { look: 'ledger' } }), /meta\.look 已删除/);
 });
 
 test('字幕规范参数锁定（规范版）', () => {
@@ -108,15 +113,13 @@ test('字幕规范参数锁定（规范版）', () => {
   assert.equal(CAPTION_PARAMS.panel, '#151512');
 });
 
-test('drawCover 默认产出原帧不叠标题，overlayTitle 显式开启才叠', () => {
+test('drawCover 只产原帧不叠标题', () => {
   const captions = [{ id: 'c1', t0: 0, t1: 3, zh: '信号跑一趟，要{整整一天}', en: 'A full day.' }];
   const { engine } = engineFor(LEDGER_SHOT, captions, { meta: { cover: { at: 1 } } });
   const texts = engine.drawCover();
   assert.ok(!texts.some(x => x.id === 'cover-title'), '默认封面不得叠加标题');
   assert.ok(texts.some(x => x.id === 'cap:c1'), '默认封面为原帧，含一句字幕');
   assert.ok(texts.some(x => x.id === 'bug'), '默认封面为原帧，含左上角标');
-  const overlay = engine.drawCover(1, { overlayTitle: true });
-  assert.ok(overlay.some(x => x.id === 'cover-title'), 'overlayTitle=true 才叠加标题');
 });
 
 test('转场固定集（集外抛错）', () => {
@@ -168,7 +171,7 @@ test('选题 kind 在示例 custom.js 注册后可渲染（aurora-night）', asy
     ] } },
   ];
   const { engine, calls } = engineFor(shots, [], {
-    meta: { look: 'aurora-night' }, engine: { customShots },
+    meta: { pack: 'aurora-night' }, engine: { customShots },
   });
   for (const t of [2.5, 7.5, 13.5]) {
     calls.length = 0; engine.render(t); const h1 = hashCalls(calls);
@@ -198,7 +201,7 @@ test('太阳风方向：slope 0、粒子 x 随 t 增大（水平向右）、箭�
   const shots = [{ id: 'wind', a: 0, b: 10, type: 'custom', params: { kind: 'auroraWind',
     origin: 0, sunLabel: '太阳', streamLabel: '太阳风', earthLabel: '地球', earthAt: 100 } }];
   const { engine, calls } = engineFor(shots, [], {
-    meta: { look: 'aurora-night' }, engine: { customShots },
+    meta: { pack: 'aurora-night' }, engine: { customShots },
   });
   // 通用粒子原语直测（太阳风同参数 slope:0/dir:1）：同序粒子逐个比对，
   // 全场质心因回绕恒定不能用；短间隔内绝大多数粒子 x 应增大（水平向右）。
@@ -223,7 +226,7 @@ test('太阳风方向：slope 0、粒子 x 随 t 增大（水平向右）、箭�
   }
   assert.ok(segs.some(([m, l]) => l[1] - m[1] > 100 && Math.abs(l[2] - m[2]) < 1),
     '应有水平向右的流向箭头');
-  assert.equal(LOOKS['aurora-night'].particleSlope, 0);
+  assert.equal(PACKS['aurora-night'].tokens.particleSlope, 0);
 });
 
 test('ledger 默认账本底：#151512 + 色义，无深蓝/条带/扫描', () => {

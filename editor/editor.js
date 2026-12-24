@@ -52,7 +52,7 @@ const withRgb = (v, hex) => { const { a } = parseRgba(v); const n = parseRgba(he
 const TABS = [['captions', '字幕'], ['theme', '主题'], ['cover', '封面'], ['shot', '镜头']];
 
 // ---------- 字幕 zh：输入框直接写 {} 标高亮（可多个），列表/预览渲染时不显示花括号 ----------
-const plainZh = (zh) => String(zh || '').replace(/[|{}]/g, '');
+const plainZh = (zh) => String(zh || '').replace(/[{}]/g, '');
 // ---------- diff + 大白话 + 待重做（与 tools/editor.py 同口径，服务端为准） ----------
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 function diffValues(oldV, newV, path = '') {
@@ -98,7 +98,7 @@ function describe(c) {
   }
   return `${c.path}：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
 }
-const plainText = (s) => String(s || '').replace(/[\s，。？！；、,.?!;:{}|]/g, '');
+const plainText = (s) => String(s || '').replace(/[\s，。？！；、,.?!;:{}]/g, '');
 function redoFor(c) {
   let m;
   if ((m = c.path.match(/^captions\[(\d+)\]\.(zh|en)$/))) {
@@ -203,7 +203,7 @@ const engineOpts = () => ({
 });
 const toFilm = () => ({
   ...project,
-  captions: project.captions.map((c) => ({ ...c, zh: String(c.zh || '').replace(/\|/g, '') })),
+  captions: project.captions.map((c) => ({ ...c, zh: String(c.zh || '') })),
 });
 function showError(msg) {
   const el = $('#preview-error');
@@ -637,7 +637,7 @@ function bindEvents() {
   $('#panel').addEventListener('input', (e) => {
     const el = e.target;
     if (el.dataset.bind === 'cap-zh') {
-      const zh = el.value.replace(/\|/g, '');
+      const zh = el.value;
       update(`cap-zh-${capIndex}`, (d) => { d.captions[capIndex].zh = zh; });
       // 列表里的这句同步刷新（不重渲染面板，保住输入焦点；列表不显示花括号）
       document.querySelectorAll(`[data-cap="${capIndex}"] .zh`)

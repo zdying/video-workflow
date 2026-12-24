@@ -34,9 +34,16 @@ def run_cn(*args, env=None):
                           capture_output=True, text=True, timeout=TIMEOUT, env=e)
 
 
+_THEME = None
+
+
 def valid_film():
+    global _THEME
+    if _THEME is None:
+        _THEME = cn.default_theme({})  # theme 必填，整份副本单一来源 packs
     return {
         "version": 1,
+        "theme": json.loads(json.dumps(_THEME)),
         "meta": {"titleZh": "月球背面", "titleEn": "The Far Side of the Moon",
                  "bugZh": "月球", "dur": 12, "fps": 30,
                  "width": 1920, "height": 1080},
@@ -162,8 +169,8 @@ class TestCnCli(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / "film"
-            shutil.copytree(SKILL / "template", proj,
-                            ignore=shutil.ignore_patterns("__pycache__", "out"))
+            r0 = run_cn("new", proj)  # new 从模板建工程并注入 theme 整份副本
+            self.assertEqual(r0.returncode, 0, f"{r0.stdout}\n{r0.stderr}")
             film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
             lines = json.loads((proj / "audio/lines.json").read_text(encoding="utf-8"))
             words, wavs = {}, {}
@@ -302,13 +309,13 @@ class TestBypassProbes(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("timeline.mjs", r.stdout + r.stderr)
 
-    def test_stale_legacy_words_not_shadowing(self):
+    def test_stale_legacy_words_ignored(self):
+        # 旧位置 audio/words.json 不再读取：残留文件不遮蔽 ASR 产物，validate 照常通过
         def mutate(p):
             (p / "audio/words.json").write_text(json.dumps({"L01": []}), encoding="utf-8")
         with tempfile.TemporaryDirectory() as td:
             r, _ = self._validate(td, mutate)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn("不一致", r.stdout + r.stderr)
+            self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
 
     def test_wav_newer_than_words_fails(self):
         def mutate(p):
@@ -411,7 +418,7 @@ class TestCheckAndCover(unittest.TestCase):
             self.assertEqual(picked2.name, "film-v2.mp4")
 
     def test_cover_default_is_original_frame_no_overlay(self):
-        """首页即封面：默认直接产出原帧、不叠标题；overlayTitle 显式开启才叠。"""
+        """首页即封面：直接产出原帧、不叠标题（overlayTitle 旧路径已删）。"""
         with tempfile.TemporaryDirectory() as td:
             proj = write_project(Path(td))
             frame = proj / "frame.jpg"
@@ -424,9 +431,8 @@ class TestCheckAndCover(unittest.TestCase):
             film = valid_film()
             film["meta"]["cover"] = {"at": 1.0, "overlayTitle": True}
             dest2 = cn.make_cover(frame, film, proj / "out/poster-overlay.jpg")
-            self.assertTrue(dest2.exists() and dest2.stat().st_size > 0)
-            self.assertNotEqual(dest2.read_bytes(), frame.read_bytes(),
-                                "overlayTitle=true 才叠加标题")
+            self.assertEqual(dest2.read_bytes(), frame.read_bytes(),
+                             "overlayTitle 已删除：make_cover 永远只产原帧")
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "需要 ffmpeg")
     def test_cover_set_three_ratios_and_crop_position(self):
@@ -637,14 +643,13 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
                                                    beat_ids=["L20"])
         self.assertEqual((new, gaps), (again, gaps2))
 
-    def test_pause_legacy_params_still_work(self):
-        # 显式旧参数走旧规则：间隔恰 0.5s 加 0.15；>0.5s 不加
-        starts = {"L01": 0.0, "L02": 1.5, "L03": 3.01, "L04": 4.2}
+    def test_pause_legacy_params_deleted(self):
+        # 旧停顿参数已删除：函数不再接受 threshold/add
+        starts = {"L01": 0.0, "L02": 1.5}
         bounds = {k: (0.0, 1.0) for k in starts}
-        new, adj, gaps = cn.apply_sentence_pauses(starts, bounds, list(starts),
-                                                  threshold=0.5, add=0.15)
-        self.assertEqual(new, {"L01": 0.0, "L02": 1.65, "L03": 3.16, "L04": 4.5})
-        self.assertEqual([a["before"] for a in adj], ["L02", "L04"])
+        with self.assertRaises(TypeError):
+            cn.apply_sentence_pauses(starts, bounds, list(starts),
+                                     threshold=0.5, add=0.15)
 
     def test_pause_apply_idempotent_and_param_change(self):
         with tempfile.TemporaryDirectory() as td:
@@ -657,7 +662,8 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
             words = json.loads((proj / "audio/vo/words.json").read_text(encoding="utf-8"))
             # 新规则：L02 普通档、L03 片尾 beat 档，间隔补足到各自目标
             applied = cn.apply_voice_pauses(proj, lines, words)
-            self.assertEqual(applied["mode"], "range")
+            self.assertEqual(applied["normalRange"], list(cn.PAUSE_NORMAL_S))
+            self.assertNotIn("mode", applied)
             self.assertEqual(applied["beatIds"], ["L03"])
             for g in applied["gaps"]:
                 lo, hi = (0.75, 0.95) if g["kind"] == "beat" else (0.45, 0.65)
@@ -666,12 +672,13 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
             cn.apply_voice_pauses(proj, lines, words)  # 重跑不叠加
             twice = json.loads((proj / "film.json").read_text(encoding="utf-8"))
             self.assertEqual(twice["voice"]["starts"], once["voice"]["starts"])
-            # 旧参数显式传入走旧规则并从基准重算；旧 film.voice.pause 不报错
-            cn.apply_voice_pauses(proj, lines, words, pause_add=0.3)
-            changed = json.loads((proj / "film.json").read_text(encoding="utf-8"))
-            self.assertEqual(changed["voice"]["pauseApplied"]["mode"], "legacy")
-            self.assertEqual(changed["voice"]["starts"],
-                             {"L01": 0.0, "L02": 4.3, "L03": 8.6})
+            # 旧 film.voice.pause 已删除：出现即报错说清改法
+            film2 = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            film2["voice"]["pause"] = {"threshold": 0.5, "add": 0.15}
+            (proj / "film.json").write_text(json.dumps(film2), encoding="utf-8")
+            with self.assertRaises(cn.StepError) as cm:
+                cn.apply_voice_pauses(proj, lines, words)
+            self.assertIn("voice.pause 已删除", str(cm.exception))
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
     def test_one_black_frame_detected_dark_scene_not(self):

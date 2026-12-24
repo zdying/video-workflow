@@ -4,6 +4,7 @@
 """
 import copy
 import json
+import subprocess
 import sys
 import tempfile
 import threading
@@ -40,6 +41,13 @@ def make_project(root):
         "voice": {"starts": {"L01": 0.1, "L02": 3.1}},
         "music": {"bpm": 120},
     }
+    # theme 必填：从 lib/packs.mjs 默认包整份复制（单一来源，不在测试里抄数值）
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e",
+         "import {PACKS,DEFAULT_PACK,defaultTheme} from './lib/packs.mjs';"
+         "console.log(JSON.stringify(defaultTheme(PACKS[DEFAULT_PACK])))"],
+        cwd=SKILL, capture_output=True, text=True, check=True)
+    film["theme"] = json.loads(out.stdout.strip().splitlines()[-1])
     (proj / "film.json").write_text(json.dumps(film, ensure_ascii=False), encoding="utf-8")
     return proj
 
@@ -87,7 +95,7 @@ class TestSaveRoundTrip(unittest.TestCase):
             data = editor.prepare_editor(proj, SKILL)
             self.assertEqual(data["captions"][0]["zh"], "这条河，少了{三成水}")
             self.assertEqual(data["captions"][0]["t0"], 0)
-            self.assertIn("enSize", data["theme"]["caption"])  # 无 theme 复制默认
+            self.assertIn("enSize", data["theme"]["caption"])  # theme 整份副本随工程走
             self.assertFalse(data["hasAudio"])
 
             edited = {k: copy.deepcopy(data[k])
