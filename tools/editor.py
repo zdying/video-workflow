@@ -422,6 +422,22 @@ class SaveConflict(Exception):
     pass
 
 
+def validate_candidate(skill, film):
+    """保存前字幕/主题校验：调 lib/timeline.mjs validateCaptionsAndTheme，
+    与正式 validate 同一份规则，不在 Python 里另写。返回错误列表。"""
+    script = (
+        "import {validateCaptionsAndTheme} from './lib/timeline.mjs';"
+        "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{"
+        "console.log(JSON.stringify(validateCaptionsAndTheme(JSON.parse(s))))});"
+    )
+    r = subprocess.run(["node", "--input-type=module", "-e", script],
+                       cwd=skill, input=json.dumps(film, ensure_ascii=False),
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        raise ValueError(f"保存校验跑不起来，未写文件：{r.stderr.strip()[-300:]}")
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
 def apply_save(proj, skill, payload):
     """把编辑器保存的 project 写回 film.json，生成 CHANGES.json，刷新基线。"""
     edited = (payload or {}).get("project")
@@ -458,6 +474,10 @@ def apply_save(proj, skill, payload):
     film["captions"] = new_caps
     if edited.get("theme"):
         film["theme"] = copy.deepcopy(edited["theme"])
+    errors = validate_candidate(skill, film)
+    if errors:
+        raise ValueError("保存被字幕/主题校验拦下，未写文件：\n"
+                         + "\n".join(errors[:8]))
     atomic_write_json(proj / "film.json", film)
     doc = {
         "savedAt": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),

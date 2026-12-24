@@ -115,6 +115,41 @@ class TestSaveRoundTrip(unittest.TestCase):
             with self.assertRaises(editor.SaveConflict):
                 editor.apply_save(proj, SKILL, {"project": again})
 
+    def test_save_validation_double_highlight_single_chunk_and_reject(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = make_project(td)
+            data = editor.prepare_editor(proj, SKILL)
+            edited = {k: copy.deepcopy(data[k])
+                      for k in ("meta", "shots", "captions", "theme", "cover")}
+            # 双高亮 + 单语块（无标点整句一块）保存通过
+            edited["captions"][0]["zh"] = "{这条河}少了{三成水}"
+            editor.apply_save(proj, SKILL, {"project": edited})
+            film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual(film["captions"][0]["zh"], "{这条河}少了{三成水}")
+
+            # 无高亮保存被拒，film.json 不写、CHANGES 不刷新
+            before = (proj / "film.json").read_text(encoding="utf-8")
+            changes_before = (proj / "CHANGES.json").read_text(encoding="utf-8")
+            data2 = json.loads((proj / ".editor" / "editor-data.json")
+                               .read_text(encoding="utf-8"))
+            bad = {k: copy.deepcopy(data2[k])
+                   for k in ("meta", "shots", "captions", "theme", "cover")}
+            bad["captions"][0]["zh"] = "这条河，少了三成水"
+            with self.assertRaises(ValueError) as cm:
+                editor.apply_save(proj, SKILL, {"project": bad})
+            self.assertIn("无关键词高亮", str(cm.exception))
+            self.assertEqual((proj / "film.json").read_text(encoding="utf-8"), before)
+            self.assertEqual((proj / "CHANGES.json").read_text(encoding="utf-8"),
+                             changes_before)
+
+            # 主题缺字段同样被拒
+            bad2 = copy.deepcopy(bad)
+            bad2["captions"][0]["zh"] = "{这条河}少了{三成水}"
+            del bad2["theme"]["caption"]["enSize"]
+            with self.assertRaises(ValueError):
+                editor.apply_save(proj, SKILL, {"project": bad2})
+            self.assertEqual((proj / "film.json").read_text(encoding="utf-8"), before)
+
 
 class TestServer(unittest.TestCase):
     def test_get_and_post(self):

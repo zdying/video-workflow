@@ -228,7 +228,7 @@
  ],
  "captions": [
   {
-   "_comment": "caption 只写 clause:{line,startWord,endWord}（词下标含尾）+ zh/en，禁止手写 t0/t1；zh 用逗号等标点分2-3语块、{关键词}一个高亮；分句与配音逐句对应。",
+   "_comment": "caption 只写 clause:{line,startWord,endWord}（词下标含尾）+ zh/en，禁止手写 t0/t1；zh 用逗号等标点分1-3语块、{关键词}标高亮（至少一个可多个）；分句与配音逐句对应。",
    "id": "C01",
    "clause": {
     "line": "L01",

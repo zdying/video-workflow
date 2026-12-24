@@ -436,19 +436,12 @@ function download(name, obj) {
 async function saveProject() {
   const { changes, todo } = buildChanges(saved, project);
   if (!changes.length) return true;
+  let r;
   try {
-    const r = await fetch('/api/save', {
+    r = await fetch('/api/save', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, changes }),
     });
-    const body = await r.json().catch(() => ({}));
-    if (r.ok) {
-      saved = clone(project);
-      afterChange('saved');
-      return true;
-    }
-    if (r.status === 409) { toast(body.error || '工程已被改动，请刷新', 6000); return false; }
-    throw new Error(body.error || `HTTP ${r.status}`);
   } catch {
     // 纯静态托管没有保存接口：下载变更清单 + film.json，交给 Agent 写回
     download('CHANGES.json', { savedAt: new Date().toISOString(),
@@ -468,6 +461,15 @@ async function saveProject() {
     afterChange('saved');
     return false;
   }
+  const body = await r.json().catch(() => ({}));
+  if (r.ok) {
+    saved = clone(project);
+    afterChange('saved');
+    return true;
+  }
+  // 服务端明确拒绝（字幕/主题校验不过、工程冲突）：把原因显示出来，不下载假装保存
+  toast(body.error || `保存失败（HTTP ${r.status}）`, 9000);
+  return false;
 }
 async function confirmSave() {
   const { changes } = buildChanges(saved, project);

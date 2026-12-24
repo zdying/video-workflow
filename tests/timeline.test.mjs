@@ -50,7 +50,7 @@ const CONTRACT_SHOT_TYPES = [
 
 function validFilm() {
   // 合法工程（fail-closed 口径）：实拍占比 6/12=50%、切点 0.5 网格、credit/source 齐、
-  // 字幕 clause 锚点（手写 t0/t1 只作编译缓存）、关键词恰好一个、en 必填、music 120 BPM。
+  // 字幕 clause 锚点（手写 t0/t1 只作编译缓存）、关键词至少一个可多个、en 必填、music 120 BPM。
   return {
     version: 1,
     meta: {
@@ -172,10 +172,11 @@ test('字幕超长报错（不合并长字幕）', { skip }, () => {
   expectInvalid(film, /long|length|字|超|c1/i, '字幕超长');
 });
 
-test('字幕多关键词报错（每条至多一个高亮）', { skip }, () => {
+test('字幕多关键词高亮合法（可多个）', { skip }, () => {
   const film = validFilm();
-  film.captions[0].zh = '{月球}的另一面|{从不朝向}地球';
-  expectInvalid(film, /keyword|highlight|关键词|高亮|c1/i, '多关键词');
+  film.captions[0].zh = '{月球}的另一面，{从不朝向}地球';
+  assert.equal(lib.validateFilm(film).ok, true, errText(lib.validateFilm(film)));
+  assert.deepEqual(lib.validateCaptionsAndTheme(film), []);
 });
 
 test('字幕时长 < 1.8 秒报错', { skip }, () => {
@@ -505,7 +506,7 @@ test('探针中等：空档/首末/单镜全类型/子镜 origin/切点网格/�
   expectInvalid(still, /静态/, '静态短停超限');
 });
 
-test('探针中等：关键词恰好一个/en 必填/语块数/placeholder', { skip }, () => {
+test('探针中等：关键词至少一个/en 必填/语块数/placeholder', { skip }, () => {
   const noKw = validFilm(); noKw.captions[0].zh = '月球的另一面|从不朝向地球';
   expectInvalid(noKw, /无关键词/, '0 关键词');
   const textOnly = validFilm();
@@ -514,7 +515,9 @@ test('探针中等：关键词恰好一个/en 必填/语块数/placeholder', { s
   const noEn = validFilm(); delete noEn.captions[0].en;
   expectInvalid(noEn, /en 缺失/, 'en 缺失');
   const oneChunk = validFilm(); oneChunk.captions[0].zh = '月球的另一面{从不朝向}地球';
-  expectInvalid(oneChunk, /语块/, '语块数 1');
+  assert.equal(lib.validateFilm(oneChunk).ok, true, errText(lib.validateFilm(oneChunk)));
+  const fourChunks = validFilm(); fourChunks.captions[0].zh = '月球，另一面，{从不}朝向，地球';
+  expectInvalid(fourChunks, /语块/, '语块数 4');
   const placeholder = validFilm(); placeholder.meta.voicePlaceholder = true;
   expectInvalid(placeholder, /voicePlaceholder/, '占位配音');
   const noStarts = validFilm(); delete noStarts.voice;
