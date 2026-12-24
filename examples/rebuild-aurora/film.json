@@ -363,7 +363,6 @@
   "titleEn": "The Aurora: Earth's Air, Lit From Within",
   "titleZh": "极光，是地球大气自己在发光",
   "width": 1920,
-  "look": "aurora-night",
   "bugTopicZh": "",
   "restoreExceptions": [
    {
@@ -390,7 +389,50 @@
     "rule": "diagramRun",
     "reason": "严格还原原整片31-46.4s重联/释放/沉降示意连续段"
    }
-  ]
+  ],
+  "pack": "aurora-night"
+ },
+ "theme": {
+  "caption": {
+   "chunkStagger": 0.22,
+   "chunkIn": 0.38,
+   "scaleFrom": 1.12,
+   "chunkEase": "easeOutCubic",
+   "overshoot": 0,
+   "highlightWipe": 0.3,
+   "highlightDelay": 0.3,
+   "enDelay": 0.1,
+   "enFade": 0.4,
+   "leadIn": 0.2,
+   "holdAfter": 0.4,
+   "zhSize": 88,
+   "enSize": 44,
+   "x": 120,
+   "zhY": 948,
+   "enY": 1014,
+   "maxLineWidth": 1680,
+   "minFit": 0.82,
+   "chunkGap": 10,
+   "keywordGap": 10,
+   "keywordPad": 10,
+   "shadowBlur": 20,
+   "shadowOffsetY": 4,
+   "shadowColor": "rgba(0,0,0,.6)",
+   "enShadowBlur": 12,
+   "enShadowColor": "rgba(0,0,0,.7)",
+   "honey": "#FFC21A",
+   "ivory": "#F7F5EF",
+   "ink": "#0E0E0C",
+   "red": "#FF4A3D",
+   "grey": "#8D8B83",
+   "panel": "#151512",
+   "barDim": "#5E5C55"
+  },
+  "colors": {
+   "dim": "rgba(247,245,239,.74)",
+   "rule": "rgba(255,255,255,.045)",
+   "margin": "rgba(255,74,61,.38)"
+  }
  },
  "music": {
   "_comment": "原版合成配乐（原mix参数）：120BPM、A2/F2/G2/A2、26-32收薄、钩子重击、数字滚轮tick。无whoosh/铃音/风声。",
@@ -1211,7 +1253,7 @@
    "P5": 108.4,
    "P3B": 63.0
   },
-  "noCaption": [
+  "noCaptionLines": [
    {
     "line": "P1",
     "startWord": 0,

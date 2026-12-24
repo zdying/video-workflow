@@ -17,6 +17,10 @@ python3 tools/cn.py render examples/rebuild-aurora --low   # 低清全片
 python3 tools/cn.py render examples/rebuild-aurora          # 全清（含封面三比例）
 ```
 
-`prepare.sh` 幂等：帧序列展开为 30fps 索引（源 12fps），配音
-`cn.py voice` 按 `audio/lines.json` 生成（Kokoro bm_george、语速 1.12）
-并 ASR 核对产词级时码，随后字体子集与整片 validate。
+`prepare.sh` 幂等：帧序列展开为索引帧，配音 `cn.py voice` 按
+`audio/lines.json` 生成（音色口径见第 2 步）并 ASR 核对产词级时码，
+随后字体子集与整片 validate。
+
+示例豁免：本工程为整片还原示例，不含 `FACTS.md`/`TREATMENT.md`/
+`SEGMENTS.md`/`segments.json`，且 `meta.restoreExceptions` 声明了还原
+例外（登记见 `docs/CONTRACT.md` 例外表）；正式工程交付清单见第 5 步。

@@ -1,6 +1,6 @@
 // 极光32秒样片定制镜头：只写选题逻辑（元素位置/时点/标注，参数来自film.json）。
-// 深蓝星尘是具名预设 look:'aurora-night'（film.json meta.look 显式选用），
-// 不是共享库默认（默认 ledger 账本）；通用原语走共享库 components/helpers。
+// 深蓝星尘变体包 aurora-night（film.json meta.pack 显式选用），
+// 不是共享库默认（默认 caption-news 账本）；通用原语走共享库 components/helpers。
 // 极光选题 kind（excitedAtoms/solarWind/magnetosphere/reconnection/burst/
 // spiralDescent/auroralOval/altitudeRuler）只在本工程注册，不进共享库。
 // 叙事方向逻辑（太阳风）：源在左、目标在右，粒子必须水平向右（slope:0, dir:1）、
@@ -54,7 +54,7 @@ export function register(registerShot) {
     const cx = 1180, cy = 480, R = 190;
     backdrop(t, { seed: p.seed ?? 11 });
     const grow = helpers.eo(helpers.seg(lt, 0, 1.9));
-    glowDisc(cx, cy, R * 2.2, helpers.VISUAL_PARAMS?.glowBlue || '#2A5FA8', 0.07 * grow);
+    glowDisc(cx, cy, R * 2.2, helpers.tokens?.glowBlue || '#2A5FA8', 0.07 * grow);
     fieldLines(cx, cy, R, { p: grow, loops: 5 });
     particleField({ // 太阳风自左向右撞磁层后绕障偏转（方向规则同上）
       t, t0: p.origin ?? shot.a, count: p.particles ?? 130,
@@ -128,11 +128,11 @@ export function register(registerShot) {
   });
 
   // ---- 极光选题 kind（自共享库移出，只在本工程注册）----
-  // 工厂按帧注入 components/helpers；V 为当前 look 参数（本片 aurora-night）。
+  // 工厂按帧注入 components/helpers；V 为当前包 tokens（本片 aurora-night）。
   function auroraKinds({ ctx, components, helpers }) {
     const { backdrop, particleField, flowArrows, fieldLines, discImage, diagramLabel, glowDisc } = components;
     const { eo, seg, tw, text, num, pushText, hash01, hexA, normX, normY, C, F, W, H } = helpers;
-    const V = helpers.lookParams;
+    const V = helpers.tokens;
     // excitedAtoms：碰撞激发（极光碰撞镜同级）。params {atoms:[{x,y,symbol,color,label,at}],
     //   leftLabel,rightLabel,titleZh,electrons:{count,speed,color},bg}
     function excitedAtoms(shotOrOpts, tArg) {

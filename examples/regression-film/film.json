@@ -1,11 +1,10 @@
 {
- "_comment": "回归示例：18秒覆盖 hook/footage/ledger/document/end，clause字幕、120BPM、动态实拍9s/18s=50%。素材代码绘制示意（prepare.sh由assets/photo.jpg生成帧序列），配音由cn.py voice真实生成。数字为示意数据。",
+ "_comment": "回归示例：18秒覆盖 hook/footage/ledger/document/end，clause字幕。素材代码绘制示意（prepare.sh由assets/photo.jpg生成帧序列），配音由cn.py voice真实生成。数字为示意数据。",
  "version": 1,
  "meta": {
-  "_comment": "look 默认 ledger（账本），不写即 ledger；aurora-night 须显式选用。角标两段式：bugZh 栏目名黄块 + bugTopicZh 标题短名中文，不加英文。",
+  "_comment": "pack 选风格包：默认 caption-news（账本）；aurora-night 变体包须显式选用。角标两段式：bugZh 栏目名黄块 + bugTopicZh 标题短名中文，不加英文。",
   "titleZh": "一条河的账本",
   "titleEn": "A River Ledger",
-  "look": "ledger",
   "bugZh": "示例新闻",
   "bugTopicZh": "一条河的账本",
   "dur": 18,
@@ -14,6 +13,49 @@
   "height": 1080,
   "cover": {
    "at": 1.2
+  },
+  "pack": "caption-news"
+ },
+ "theme": {
+  "caption": {
+   "chunkStagger": 0.22,
+   "chunkIn": 0.38,
+   "scaleFrom": 1.12,
+   "chunkEase": "easeOutCubic",
+   "overshoot": 0,
+   "highlightWipe": 0.3,
+   "highlightDelay": 0.3,
+   "enDelay": 0.1,
+   "enFade": 0.4,
+   "leadIn": 0.2,
+   "holdAfter": 0.4,
+   "zhSize": 88,
+   "enSize": 44,
+   "x": 120,
+   "zhY": 948,
+   "enY": 1014,
+   "maxLineWidth": 1680,
+   "minFit": 0.82,
+   "chunkGap": 10,
+   "keywordGap": 10,
+   "keywordPad": 10,
+   "shadowBlur": 20,
+   "shadowOffsetY": 4,
+   "shadowColor": "rgba(0,0,0,.6)",
+   "enShadowBlur": 12,
+   "enShadowColor": "rgba(0,0,0,.7)",
+   "honey": "#FFC21A",
+   "ivory": "#F7F5EF",
+   "ink": "#0E0E0C",
+   "red": "#FF4A3D",
+   "grey": "#8D8B83",
+   "panel": "#151512",
+   "barDim": "#5E5C55"
+  },
+  "colors": {
+   "dim": "rgba(247,245,239,.74)",
+   "rule": "rgba(255,255,255,.045)",
+   "margin": "rgba(255,74,61,.38)"
   }
  },
  "shots": [
