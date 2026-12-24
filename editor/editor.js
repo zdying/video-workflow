@@ -84,6 +84,8 @@ const plainZh = (zh) => String(zh || '').replace(/[{}]/g, '');
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 function diffValues(oldV, newV, path = '') {
   if (Object.is(oldV, newV) || JSON.stringify(oldV) === JSON.stringify(newV)) return [];
+  if (path === 'voiceConfig.pauseNormal' || path === 'voiceConfig.pauseBeat')
+    return [{ path, oldValue: oldV ?? null, newValue: newV ?? null }];
   if (Array.isArray(oldV) && Array.isArray(newV)) {
     const out = [];
     for (let i = 0; i < Math.max(oldV.length, newV.length); i++) {
@@ -120,6 +122,11 @@ function describe(c) {
   }
   if ((m = c.path.match(/^(?:script|meta)\.(titleZh|titleEn|bugZh|bugTopicZh)$/)))
     return `${{ titleZh: '标题', titleEn: '英文标题', bugZh: '角标栏目', bugTopicZh: '标题短名' }[m[1]]}改了：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
+  if ((m = c.path.match(/^voiceConfig\.(pauseNormal|pauseBeat)$/))) {
+    const fmtRange = (v) => Array.isArray(v) && v.length === 2
+      ? `${fmtVal(v[0])}–${fmtVal(v[1])} 秒` : fmtVal(v);
+    return `${{ pauseNormal: '普通句间隔', pauseBeat: '段落转折间隔' }[m[1]]} ${fmtRange(c.oldValue)} → ${fmtRange(c.newValue)}`;
+  }
   if ((m = c.path.match(/^voiceConfig\.(voice|speed|lang)$/)))
     return `${{ voice: '配音音色', speed: '配音语速', lang: '配音语言' }[m[1]]}改了：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
   if ((m = c.path.match(/^captions\[(\d+)\]\.(zh|en)$/)))
@@ -147,6 +154,9 @@ function redoFor(c) {
       '同步 audio/lines.json 并重配音受影响行', '时码重编译（cn.py validate）'];
   if (/^(?:script|meta)\.(titleZh|titleEn|bugZh|bugTopicZh)$/.test(c.path))
     return ['首页与封面重渲'];
+  if (/^voiceConfig\.(pauseNormal|pauseBeat)$/.test(c.path))
+    return ['按新停顿区间重拼配音时码（cn.py voice，不重录逐行音频）',
+      '时码重编译（cn.py validate）'];
   if (c.path.startsWith('voiceConfig.'))
     return ['全片重配音（按新音色/语速/语言同步 audio/lines.json）',
       '时码重编译（cn.py validate）', '重渲受影响段并重混音'];
@@ -374,21 +384,29 @@ function scriptHTML() {
     <p class="note">导入后逐行检查再保存；整篇导入保存后 Agent 做全文事实核查。</p>
   </div>`;
 }
+function voiceConfig() {
+  return { ...(data.voiceDefaults || {}), ...(project.voiceConfig || {}) };
+}
 function voiceHTML() {
-  const cfg = project.voiceConfig || { voice: 'bm_george', speed: 1.12, lang: 'en-gb' };
+  const cfg = voiceConfig();
+  const [pauseMin, pauseMax] = data.voicePauseBounds || [0.1, 1.5];
   return `<div style="padding:8px 0 12px">
     <div class="field"><label>音色</label>
       <select data-voice-field="voice">${VOICE_OPTIONS.map(([v, label]) =>
         `<option value="${v}" ${v === cfg.voice ? 'selected' : ''}>${label}</option>`).join('')}
       </select></div>
     ${sliderRow('语速', 'voice:speed', cfg.speed, 1.1, 1.17, 0.01)}
+    ${sliderRow('普通句间隔最小（秒）', 'voice:pauseNormal:0', cfg.pauseNormal[0], pauseMin, pauseMax, 0.05)}
+    ${sliderRow('普通句间隔最大（秒）', 'voice:pauseNormal:1', cfg.pauseNormal[1], pauseMin, pauseMax, 0.05)}
+    ${sliderRow('段落转折间隔最小（秒）', 'voice:pauseBeat:0', cfg.pauseBeat[0], pauseMin, pauseMax, 0.05)}
+    ${sliderRow('段落转折间隔最大（秒）', 'voice:pauseBeat:1', cfg.pauseBeat[1], pauseMin, pauseMax, 0.05)}
     <div class="field"><label>语言</label>
       <select data-voice-field="lang">${VOICE_LANGS.map(([v, label]) =>
         `<option value="${v}" ${v === cfg.lang ? 'selected' : ''}>${label}</option>`).join('')}
       </select></div>
     <div style="padding:10px 16px"><button class="ghost-btn" data-action="voice-preview">生成试听（一句样例）</button></div>
     <div style="padding:0 16px"><audio id="voice-preview-audio" controls hidden style="width:100%"></audio></div>
-    <p class="note">第 2 步生成配音前在这里选；保存后 Agent 按新选择同步配音行并全片重配音。空间版没有服务端时试听不可用，只保存选择。</p>
+    <p class="note">第 2 步生成配音前在这里选；换音色/语速保存后全片重配音，只改句间间隔则按新区间重拼配音时码、不重录逐行音频。空间版没有服务端时试听不可用，只保存选择。</p>
   </div>`;
 }
 function captionListHTML() {
@@ -599,8 +617,23 @@ function download(name, obj) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+function voicePauseErrors() {
+  if (!project.voiceConfig && !project.script) return [];
+  const cfg = voiceConfig();
+  const [boundMin, boundMax] = data.voicePauseBounds || [0.1, 1.5];
+  const errors = [];
+  for (const [key, label] of [['pauseNormal', '普通句间隔'], ['pauseBeat', '段落转折间隔']]) {
+    const v = cfg[key];
+    if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)
+        || !(boundMin <= v[0] && v[0] < v[1] && v[1] <= boundMax))
+      errors.push(`${label}须为 ${boundMin}≤最小<最大≤${boundMax} 秒，实际 ${JSON.stringify(v)}`);
+  }
+  return errors;
+}
 // 保存到服务端返回 true；冲突或只能下载文件（工程没写回磁盘）返回 false
 async function saveProject() {
+  const pauseErrors = voicePauseErrors();
+  if (pauseErrors.length) { toast(`保存被拦下：${pauseErrors.join('；')}`, 9000); return false; }
   const { changes, todo } = buildChanges(saved, project);
   if (!changes.length) return true;
   let r;
@@ -721,6 +754,8 @@ async function startRender() {
   }
 }
 function openSave() {
+  const pauseErrors = voicePauseErrors();
+  if (pauseErrors.length) { toast(`保存被拦下：${pauseErrors.join('；')}`, 9000); return; }
   const { changes, todo } = buildChanges(saved, project);
   $('#modal-body').innerHTML = changes.length
     ? `<p class="dim" style="font-size:14px">确认后保存，Agent 会照这份清单重做受影响的部分。</p>
@@ -813,7 +848,7 @@ function bindEvents() {
     if (el.dataset.voiceField) {
       const key = el.dataset.voiceField;
       update(`voice-${key}`, (d) => {
-        d.voiceConfig = { ...(d.voiceConfig || {}), [key]: el.value };
+        d.voiceConfig = { ...(data.voiceDefaults || {}), ...(d.voiceConfig || {}), [key]: el.value };
         // 音色前缀决定默认语言（bm/bf 英式、am/af 美式、zf/zm 中文），可再手动改
         if (key === 'voice') d.voiceConfig.lang =
           el.value.startsWith('b') ? 'en-gb' : el.value.startsWith('z') ? 'cmn' : 'en-us';
@@ -842,11 +877,18 @@ function bindEvents() {
       const bind = el.dataset.slider || el.dataset.num;
       const value = Number(el.value);
       if (!Number.isFinite(value)) return;
-      const [kind, key] = bind.split(':');
-      update(`${kind}-${key}`, (d) => {
+      const [kind, key, index] = bind.split(':');
+      update(`${kind}-${key}${index === undefined ? '' : `-${index}`}`, (d) => {
         if (kind === 'theme') d.theme.caption[key] = value;
-        else if (kind === 'voice') d.voiceConfig = { ...(d.voiceConfig || {}), speed: value };
-        else d.cover[ratioKey][key] = value;
+        else if (kind === 'voice') {
+          d.voiceConfig = { ...(data.voiceDefaults || {}), ...(d.voiceConfig || {}) };
+          if (index === undefined) d.voiceConfig[key] = value;
+          else {
+            const range = [...(d.voiceConfig[key] || data.voiceDefaults[key])];
+            range[Number(index)] = value;
+            d.voiceConfig[key] = range;
+          }
+        } else d.cover[ratioKey][key] = value;
       });
       // 滑杆与数字框互相同步
       const pair = document.querySelector(
@@ -948,8 +990,9 @@ async function init() {
   if (!r.ok) throw new Error(`读不到工程数据（HTTP ${r.status}）。先在工程目录跑 cn.py editor <工程目录> 再打开它打印的 URL。`);
   data = await r.json();
   project = { meta: data.meta, script: data.script ?? null,
-    voiceConfig: data.voiceConfig ?? null, shots: data.shots,
-    captions: data.captions, theme: data.theme, cover: data.cover };
+    voiceConfig: data.voiceConfig || data.script
+      ? { ...(data.voiceDefaults || {}), ...(data.voiceConfig || {}) } : null,
+    shots: data.shots, captions: data.captions, theme: data.theme, cover: data.cover };
   tab = project.script && (typeof data.stage !== 'number' || data.stage < 4)
     ? 'script' : 'captions';
   saved = clone(project);

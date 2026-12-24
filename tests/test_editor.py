@@ -19,6 +19,7 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SKILL / "tools"))
 import editor  # noqa: E402
+import voice_config  # noqa: E402
 
 
 def make_project(root):
@@ -215,6 +216,11 @@ class TestEditorPack(unittest.TestCase):
             self.assertEqual(manifest["stage"], 1)
             self.assertEqual(project["script"]["lines"][0]["id"], "L01")
             self.assertEqual(project["voiceConfig"]["voice"], "bm_george")
+            # editor-pack 自动含停顿区间（旧工程缺字段打包时补默认）
+            self.assertEqual(project["voiceConfig"]["pauseNormal"],
+                             voice_config.default_voice_config()["pauseNormal"])
+            self.assertEqual(manifest["voiceConfig"]["pauseBeat"],
+                             voice_config.default_voice_config()["pauseBeat"])
             self.assertEqual(project["stage"], 1)
             self.assertEqual(manifest["proxyCount"], 1)
             self.assertTrue(manifest["generatedAt"])
@@ -382,6 +388,11 @@ class TestScriptVoice(unittest.TestCase):
         self.assertEqual(self.data["stage"], 1)
         self.assertEqual(len(self.data["script"]["lines"]), 2)
         self.assertEqual(self.data["voiceConfig"]["voice"], "bm_george")
+        # 旧工程 config 无停顿字段：编辑器数据补默认显示，默认值单一来源
+        defaults = voice_config.default_voice_config()
+        self.assertEqual(self.data["voiceConfig"]["pauseNormal"], defaults["pauseNormal"])
+        self.assertEqual(self.data["voiceConfig"]["pauseBeat"], defaults["pauseBeat"])
+        self.assertEqual(self.data["voiceDefaults"], defaults)
 
     def test_save_line_bug_voice_todos(self):
         edited = full_edited(self.data)
@@ -409,6 +420,35 @@ class TestScriptVoice(unittest.TestCase):
         changes = editor.apply_save(self.proj, SKILL, {"project": edited})
         self.assertTrue(changes["todo"][0].startswith("全文事实核查"), changes["todo"])
 
+    def test_pause_range_save_todo_and_write_full(self):
+        edited = full_edited(self.data)
+        edited["voiceConfig"]["pauseNormal"] = [0.5, 0.7]
+        edited["voiceConfig"]["pauseBeat"] = [0.9, 1.1]
+        changes = editor.apply_save(self.proj, SKILL, {"project": edited})
+        descs = [c["description"] for c in changes["changes"]]
+        self.assertTrue(any("普通句间隔" in d and "0.5–0.7 秒" in d for d in descs), descs)
+        self.assertTrue(any("段落转折间隔" in d and "0.9–1.1 秒" in d for d in descs), descs)
+        self.assertTrue(any("重拼配音时码" in t and "不重录" in t
+                            for t in changes["todo"]), changes["todo"])
+        self.assertTrue(any("时码重编译" in t for t in changes["todo"]))
+        self.assertFalse(any("全片重配音" in t for t in changes["todo"]), changes["todo"])
+        film = json.loads((self.proj / "film.json").read_text(encoding="utf-8"))
+        self.assertEqual(film["voice"]["config"]["pauseNormal"], [0.5, 0.7])
+        self.assertEqual(film["voice"]["config"]["pauseBeat"], [0.9, 1.1])
+
+    def test_pause_range_missing_saved_full_without_spurious_change(self):
+        # 旧客户端不送停顿字段：保存写全默认，但不算用户改动
+        edited = full_edited(self.data)
+        edited["voiceConfig"] = {"voice": "bf_emma", "speed": 1.15, "lang": "en-gb"}
+        changes = editor.apply_save(self.proj, SKILL, {"project": edited})
+        paths = [c["path"] for c in changes["changes"]]
+        self.assertNotIn("voiceConfig.pauseNormal", paths)
+        self.assertNotIn("voiceConfig.pauseBeat", paths)
+        film = json.loads((self.proj / "film.json").read_text(encoding="utf-8"))
+        defaults = voice_config.default_voice_config()
+        self.assertEqual(film["voice"]["config"]["pauseNormal"], defaults["pauseNormal"])
+        self.assertEqual(film["voice"]["config"]["pauseBeat"], defaults["pauseBeat"])
+
     def test_invalid_script_voice_rejected_no_write(self):
         before = (self.proj / "film.json").read_bytes()
         for mutate in (
@@ -417,7 +457,11 @@ class TestScriptVoice(unittest.TestCase):
                 lambda e: e["script"]["lines"][0].update(zh="  "),
                 lambda e: e["voiceConfig"].update(speed=1.5),
                 lambda e: e["voiceConfig"].update(voice="not_a_voice"),
-                lambda e: e["voiceConfig"].update(lang="fr")):
+                lambda e: e["voiceConfig"].update(lang="fr"),
+                lambda e: e["voiceConfig"].update(pauseNormal=[0.7, 0.5]),
+                lambda e: e["voiceConfig"].update(pauseNormal=[0.05, 0.5]),
+                lambda e: e["voiceConfig"].update(pauseBeat=[0.9, 1.6]),
+                lambda e: e["voiceConfig"].update(pauseBeat=[0.9])):
             edited = full_edited(self.data)
             mutate(edited)
             with self.assertRaises(ValueError):

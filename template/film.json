@@ -338,8 +338,8 @@
   ]
  },
  "voice": {
-  "_comment": "config 是配音选择（第 1/2 步编辑器配音页可改：音色/语速/语言，默认音色由 cn.py new 建片时注入，生成配音时写入 audio/lines.json 每行）；starts 是配音行起始时刻，与 audio/lines.json 对应，词级时码由 ASR 生成后编译字幕。",
-  "config": {"speed": 1.12, "lang": "en-gb"},
+  "_comment": "config 是配音选择（第 1/2 步编辑器配音页可改：音色/语速/语言/句间停顿区间，默认值由 cn.py new 建片时整份注入，音色/语速/语言生成配音时写入 audio/lines.json 每行）；starts 是配音行起始时刻，与 audio/lines.json 对应，词级时码由 ASR 生成后编译字幕。",
+  "config": {},
   "starts": {
    "L01": 0.1,
    "L02": 2.7,

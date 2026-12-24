@@ -51,6 +51,9 @@ import argparse, contextlib, copy, datetime, hashlib, json, math, os, re, shutil
 import urllib.parse, urllib.request, wave
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from voice_config import default_voice_config, pause_ranges  # noqa: E402
+
 SKILL = Path(os.environ.get("CN_SKILL") or Path(__file__).resolve().parent.parent)
 FONT_FACES = [  # 与字体清单 一致（OFL）；源字体全量在 assets/fonts/
     # （scripts/resources.sh 一次下载），子集本地生成，不再每支联网下载。
@@ -66,10 +69,8 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML,
 ASSET_KEYS = {"asset", "frames", "bgAsset", "bgFrames", "sunAsset", "earthAsset",
               "image", "photo", "src", "still", "poster"}
 COMPILED_NAME = "film.compiled.json"
-# 配音句间停顿规范（数值出处第 2 步）：可听间隔补足到目标区间，区间内按
-# 行 id 确定性伪随机取值（各处不同、同工程重跑一致）；已有更长间隔保留。
-PAUSE_NORMAL_S = (0.45, 0.65)
-PAUSE_BEAT_S = (0.75, 0.95)
+# 配音句间停顿默认区间与校验在 tools/voice_config.py（单一来源）；
+# 每支片可在 film.voice.config 里改，编辑器配音页可调。
 # 逐帧纯黑判定（signalstats 亮度 0–255，有限范围黑=16、全范围黑=0）：
 # 整幅纯黑 YAVG≤20 且 YMAX≤24；暗场景（星空/夜景）有亮点或底亮，
 # YMAX 或 YAVG 明显更高，不误报。有意黑场须 film.blackFrames 显式声明。
@@ -618,10 +619,10 @@ def cmd_new(dest):
     film = {k: v for k, v in film.items() if k != "theme"}
     film = {k: v for item in film.items()
             for k, v in ([item, ("theme", theme)] if item[0] == "meta" else [item])}
-    # 配音默认选择同样建片时注入（模板不复述默认音色值，口径见第 2 步）
+    # 配音默认选择（含停顿区间）同样建片时注入，单一来源 tools/voice_config.py
     voice = film.get("voice") if isinstance(film.get("voice"), dict) else {}
     cfg = voice.get("config") if isinstance(voice.get("config"), dict) else {}
-    voice["config"] = {"voice": "bm_george", "speed": 1.12, "lang": "en-gb", **cfg}
+    voice["config"] = {**default_voice_config(), **cfg}
     film["voice"] = voice
     atomic_write_json(film_path, film)
     bs = dest / "build.sh"
@@ -801,21 +802,39 @@ def normalize_words_file(words_p):
     return changed
 
 
-def pause_target_s(line_id, beat=False):
+def _voice_pause_ranges(film):
+    voice = (film or {}).get("voice") or {}
+    if not isinstance(voice, dict):
+        raise StepError("voice", "film.voice 必须是对象，配音选择写在 voice.config")
+    try:
+        return pause_ranges(voice.get("config"))
+    except ValueError as e:
+        raise StepError("voice", f"配音停顿区间非法，未生成：{e}（在编辑器配音页改，或改 film.voice.config）")
+
+
+def pause_target_s(line_id, beat=False, ranges=None):
     """句间停顿目标间隔：区间内按行 id 哈希确定性伪随机取值（同工程重跑
-    一致、各处不同，不用真随机；区间数值见第 2 步）。"""
-    lo, hi = PAUSE_BEAT_S if beat else PAUSE_NORMAL_S
+    一致、各处不同，不用真随机；默认区间见 tools/voice_config.py）。"""
+    normal, beat_range = ranges or pause_ranges()
+    lo, hi = beat_range if beat else normal
     u = int(hashlib.sha256(f"{line_id}|{'beat' if beat else 'normal'}".encode())
             .hexdigest()[:8], 16) / 0xFFFFFFFF
     return round(lo + (hi - lo) * u, 3)
 
 
-def apply_sentence_pauses(starts, bounds, line_ids, beat_ids=None):
+def apply_sentence_pauses(starts, bounds, line_ids, beat_ids=None,
+                          normal_range=None, beat_range=None):
     """句间停顿规则（纯函数）：相邻配音行可听间隔（上一行末词结束 →
     下一行首词开口，含 starts）补足到该行目标间隔，只后移 starts；
     已有间隔 ≥ 目标（含超过区间上限）保留不动、不压缩。beat_ids 中的行
     用 beat 档目标。返回 (新 starts, adjustments, gaps)：adjustments
     只含实际后移处，gaps 含每处目标间隔与实际补量。"""
+    cfg = {}
+    if normal_range is not None:
+        cfg["pauseNormal"] = normal_range
+    if beat_range is not None:
+        cfg["pauseBeat"] = beat_range
+    ranges = pause_ranges(cfg)
     beat_ids = set(beat_ids or ())
     used_targets = set()
     new_starts, adjustments, gaps, shift = {}, [], [], 0.0
@@ -825,10 +844,13 @@ def apply_sentence_pauses(starts, bounds, line_ids, beat_ids=None):
         if prev_id is not None:
             gap = (starts[lid] + shift + first) - prev_end
             kind = "beat" if lid in beat_ids else "normal"
-            target = pause_target_s(lid, beat=lid in beat_ids)
-            lo, hi = PAUSE_BEAT_S if lid in beat_ids else PAUSE_NORMAL_S
-            while target in used_targets:  # 撞值确定性微调，保证每处不同
-                target = round(lo + (target - lo + 0.011) % (hi - lo), 3)
+            target = pause_target_s(lid, beat=lid in beat_ids, ranges=ranges)
+            lo, hi = ranges[1] if lid in beat_ids else ranges[0]
+            tries = 0
+            while target in used_targets and tries < 100:  # 撞值确定性微调，保证每处不同
+                step = min(0.011, (hi - lo) / 2)
+                target = round(lo + (target - lo + step) % (hi - lo), 3)
+                tries += 1
             used_targets.add(target)
             added = round(target - gap, 6) if gap < target - 1e-9 else 0.0
             if added > 0:
@@ -849,7 +871,7 @@ def apply_sentence_pauses(starts, bounds, line_ids, beat_ids=None):
 def apply_voice_pauses(proj, lines, words):
     """按停顿规则平移 film.voice.starts 并写回 film.json（幂等）。
 
-    普通句与 beat 句两档区间（数值见第 2 步，区间内按行 id 确定性取值）。
+    普通句与 beat 句两档区间读 film.voice.config（缺字段用默认，区间内按行 id 确定性取值）。
     beat 句 = lines.json 标 pauseBefore:'beat' 的行（段落转换/转折句）
     加片尾最后一行（结论句，标 pauseBefore:'normal' 可取消）。
     应用记录写 voice.pauseApplied（含 baseStarts 与每处 gaps）：starts 未被
@@ -860,6 +882,7 @@ def apply_voice_pauses(proj, lines, words):
         log("voice", "无 film.json，跳过句间停顿平移（starts 就绪后重跑 voice 生效）")
         return None
     film = load_film(proj)
+    normal_range, beat_range = _voice_pause_ranges(film)
     voice = film.get("voice") or {}
     starts = voice.get("starts")
     line_ids = [l["id"] for l in lines]
@@ -886,15 +909,16 @@ def apply_voice_pauses(proj, lines, words):
             bounds[lid] = (0.0, wav_duration(proj / f"audio/vo/{lid}.wav") or 0.0)
     applied = voice.get("pauseApplied") or {}
     if applied.get("starts") == starts and applied.get("beatIds") == beat_ids \
-            and applied.get("normalRange") == list(PAUSE_NORMAL_S) \
-            and applied.get("beatRange") == list(PAUSE_BEAT_S):
+            and applied.get("normalRange") == list(normal_range) \
+            and applied.get("beatRange") == list(beat_range):
         log("voice", "句间停顿已应用，starts 未变，不重复叠加")
         return applied
     base = applied.get("baseStarts") if applied.get("starts") == starts else starts
     if not isinstance(base, dict) or set(base) != set(line_ids):
         base = starts
     new_starts, adjustments, gaps = apply_sentence_pauses(
-        base, bounds, line_ids, beat_ids=beat_ids)
+        base, bounds, line_ids, beat_ids=beat_ids,
+        normal_range=normal_range, beat_range=beat_range)
     dur = (film.get("meta") or {}).get("dur")
     if isinstance(dur, (int, float)):
         for lid in line_ids:
@@ -903,14 +927,14 @@ def apply_voice_pauses(proj, lines, words):
                 raise StepError("voice", f"句间停顿平移后配音行 {lid} 结束 {end:.2f}s 超出片长 {dur}s，"
                                 "未写回 starts：调片长/starts 后重跑（片长按自然配音走，不删停顿凑时长）")
     voice["starts"] = new_starts
-    voice["pauseApplied"] = {"normalRange": list(PAUSE_NORMAL_S),
-                             "beatRange": list(PAUSE_BEAT_S), "beatIds": beat_ids,
+    voice["pauseApplied"] = {"normalRange": list(normal_range),
+                             "beatRange": list(beat_range), "beatIds": beat_ids,
                              "baseStarts": base, "starts": new_starts,
                              "adjustments": adjustments, "gaps": gaps}
     film["voice"] = voice
     atomic_write_json(film_p, film)
-    log("voice", f"句间停顿：普通句补足 {PAUSE_NORMAL_S[0]}–{PAUSE_NORMAL_S[1]}s、"
-                 f"beat 句 {PAUSE_BEAT_S[0]}–{PAUSE_BEAT_S[1]}s"
+    log("voice", f"句间停顿：普通句补足 {normal_range[0]}–{normal_range[1]}s、"
+                 f"beat 句 {beat_range[0]}–{beat_range[1]}s"
                  f"（beat 行 {beat_ids or '无'}），共后移 {len(adjustments)} 处，"
                  "starts 已平移写回 film.json")
     return voice["pauseApplied"]
@@ -923,8 +947,11 @@ def cmd_voice(proj, force=False, asr=True):
     if not asr:
         raise StepError("voice", "--no-asr 已禁用：无 ASR 词级时码字幕无法编译/审计（fail-closed），去掉该参数重跑")
     film_p = proj / "film.json"
-    if film_p.exists() and (load_film(proj).get("meta") or {}).get("voicePlaceholder"):
-        raise StepError("voice", "meta.voicePlaceholder=true：占位标记与真配音互斥，先删标记再跑 voice")
+    if film_p.exists():
+        film = load_film(proj)
+        if (film.get("meta") or {}).get("voicePlaceholder"):
+            raise StepError("voice", "meta.voicePlaceholder=true：占位标记与真配音互斥，先删标记再跑 voice")
+        _voice_pause_ranges(film)  # 停顿区间非法先拦下，不生成配音才发现
     lines = load_lines(proj, step="voice")
     warn_dotted_abbreviations(lines)
     lines_p = proj / "audio/lines.json"

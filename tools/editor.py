@@ -22,6 +22,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from voice_config import (PAUSE_FIELDS, PAUSE_MAX_S, PAUSE_MIN_S,
+                          default_voice_config,
+                          normalize_voice_config, pause_range_errors)
+
 COVER_DEFAULTS = {
     "ratio169": {"cropX": 0, "cropY": 0, "cropScale": 1},
     "ratio43": {"cropX": 0, "cropY": 0, "cropScale": 1},
@@ -35,7 +40,6 @@ VOICE_OPTIONS = ["bm_george", "bm_lewis", "bm_daniel", "bf_emma", "bf_isabella",
                  "am_michael", "am_fenrir", "af_heart", "af_bella",
                  "zf_xiaoxiao", "zm_yunyang"]
 VOICE_LANGS = ("en-gb", "en-us", "cmn")
-DEFAULT_VOICE_CONFIG = {"voice": "bm_george", "speed": 1.12, "lang": "en-gb"}
 
 
 # ---------------------------------------------------------------- 基础读写
@@ -262,8 +266,8 @@ def build_editor_data(proj, skill):
     if isinstance(voice_cfg, dict) or script:
         # 有文稿（第 1 步起）就给配音页默认选择，缺字段用默认补齐；
         # 旧工程无 script 且无 config 不加新页签数据
-        voice_cfg = {**DEFAULT_VOICE_CONFIG,
-                     **(voice_cfg if isinstance(voice_cfg, dict) else {})}
+        voice_cfg = normalize_voice_config(
+            voice_cfg if isinstance(voice_cfg, dict) else None)
     else:
         voice_cfg = None
     return {
@@ -272,6 +276,8 @@ def build_editor_data(proj, skill):
         "stage": meta.get("stage"),
         "script": script,
         "voiceConfig": voice_cfg,
+        "voiceDefaults": default_voice_config(),
+        "voicePauseBounds": [PAUSE_MIN_S, PAUSE_MAX_S],
         "meta": meta,
         "shots": copy.deepcopy(film.get("shots") or []),
         "captions": captions,
@@ -325,7 +331,7 @@ def cmd_editor_pack(proj, skill):
     代理帧/混音/editor 数据复用 prepare_editor 同一套逻辑，不另写一份。
     包内布局（空间装载契约）：
       project.json   与 editor-data.json 同形：{version, projectName, stage,
-                     script（文稿源，可为 null）, voiceConfig（音色/语速/语言，
+                     script（文稿源，可为 null）, voiceConfig（音色/语速/语言/停顿区间，
                      可为 null）, meta, shots, captions（带 t0/t1）, theme,
                      cover, thumbs, hasAudio, timingEstimated, sourceHash}
       proxy/<相对路径> 480px 代理帧，路径与 shots 引用一致（引擎按 pattern 取）
@@ -420,6 +426,8 @@ RATIO_LABELS = {"ratio169": "16:9", "ratio43": "4:3", "ratio34": "3:4"}
 def diff_values(old, new, path=""):
     if old == new:
         return []
+    if path in ("voiceConfig.pauseNormal", "voiceConfig.pauseBeat"):
+        return [{"path": path, "oldValue": old, "newValue": new}]
     if isinstance(old, list) and isinstance(new, list):
         out = []
         for i in range(max(len(old), len(new))):
@@ -469,6 +477,12 @@ def describe(change):
         what = {"titleZh": "标题", "titleEn": "英文标题", "bugZh": "角标栏目",
                 "bugTopicZh": "标题短名"}[m.group(1)]
         return f"{what}改了：{fmt_value(ov)} → {fmt_value(nv)}"
+    m = re.match(r"^voiceConfig\.(pauseNormal|pauseBeat)$", path)
+    if m:
+        fmt_range = lambda v: (f"{fmt_value(v[0])}–{fmt_value(v[1])} 秒"
+                               if isinstance(v, (list, tuple)) and len(v) == 2
+                               else fmt_value(v))
+        return f"{PAUSE_FIELDS[m.group(1)]} {fmt_range(ov)} → {fmt_range(nv)}"
     m = re.match(r"^voiceConfig\.(voice|speed|lang)$", path)
     if m:
         what = {"voice": "配音音色", "speed": "配音语速", "lang": "配音语言"}[m.group(1)]
@@ -513,6 +527,9 @@ def redo_for(change):
     if re.match(r"^script\.(titleZh|titleEn|bugZh|bugTopicZh)$", path) \
             or re.match(r"^meta\.(titleZh|titleEn|bugZh|bugTopicZh)$", path):
         return ["首页与封面重渲"]
+    if re.match(r"^voiceConfig\.(pauseNormal|pauseBeat)$", path):
+        return ["按新停顿区间重拼配音时码（cn.py voice，不重录逐行音频）",
+                "时码重编译（cn.py validate）"]
     if path.startswith("voiceConfig."):
         return ["全片重配音（按新音色/语速/语言同步 audio/lines.json）",
                 "时码重编译（cn.py validate）", "重渲受影响段并重混音"]
@@ -550,6 +567,9 @@ def build_changes(baseline, edited):
             keys.append(k)
     old = {k: baseline.get(k) for k in keys}
     new = {k: edited.get(k) for k in keys}
+    for view in (old, new):
+        if isinstance(view.get("voiceConfig"), dict):
+            view["voiceConfig"] = normalize_voice_config(view["voiceConfig"])
     # meta.cover.ratios 与顶层 cover 是同一份配置，只在 cover 下记 diff
     for view in (old, new):
         meta = copy.deepcopy(view.get("meta") or {})
@@ -649,6 +669,7 @@ def validate_script_voice(edited):
                 errors.append(f"配音语速须在规范区间 1.1–1.17，实际 {speed!r}")
             if cfg.get("lang") not in VOICE_LANGS:
                 errors.append(f"配音语言只许 {'/'.join(VOICE_LANGS)}，实际 {cfg.get('lang')!r}")
+            errors.extend(pause_range_errors(cfg))
     return errors
 
 
@@ -662,6 +683,9 @@ def apply_save(proj, skill, payload):
               "captions": edited.get("captions") or []}
     if not isinstance(edited["shots"], list) or not isinstance(edited["captions"], list):
         raise ValueError("保存数据不对：project.shots/captions 必须是数组")
+    if isinstance(edited.get("voiceConfig"), dict):
+        # 旧工程/旧客户端缺停顿字段：按默认补齐，保存写全
+        edited["voiceConfig"] = normalize_voice_config(edited["voiceConfig"])
     basic_errors = validate_script_voice(edited)
     if basic_errors:
         raise ValueError("保存被文稿/配音校验拦下，未写文件：\n"
@@ -767,7 +791,7 @@ def _log_tail(log_path, lines=8):
 
 def run_voice_preview(proj, skill, cfg, text, out_wav):
     """固定命令生成一句试听：core/tts/tts.py + 临时 lines.json。
-    音色/语速/语言先过白名单校验（validate_script_voice 同口径），
+    配音选择先过白名单与停顿区间校验（validate_script_voice 同口径），
     客户端不能传命令/路径。成功返回 wav 路径。"""
     errors = validate_script_voice({"voiceConfig": cfg})
     if errors:

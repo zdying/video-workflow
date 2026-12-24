@@ -28,6 +28,7 @@ TIMEOUT = 60
 spec = importlib.util.spec_from_file_location("cn", CN)
 cn = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cn)
+import voice_config  # noqa: E402  （cn.py 已把 tools/ 放进 sys.path）
 
 
 def run_cn(*args, env=None):
@@ -167,8 +168,9 @@ class TestCnCli(unittest.TestCase):
             self.assertEqual(film["meta"]["stage"], 1)
             self.assertTrue(film["script"]["lines"])
             self.assertEqual(film["script"]["bugZh"], film["meta"]["bugZh"])
+            # 配音默认（含停顿区间）单一来源 voice_config，new 整份注入
             self.assertEqual(film["voice"]["config"],
-                             {"voice": "bm_george", "speed": 1.12, "lang": "en-gb"})
+                             voice_config.default_voice_config())
 
     def test_template_with_voice_artifacts_validates(self):
         """模板原样 + 合法配音产物（wav/words/manifest）+ 占位帧文件，validate 必须通过。
@@ -628,7 +630,7 @@ def make_video(path, vf, dur=1.0, audio=True):
 
 class TestBlackFlickerPauseTiming(unittest.TestCase):
     def test_pause_range_targets_distinct_and_beat(self):
-        # 普通句补足 0.45–0.65、beat 句 0.75–0.95；各处不同；已有长间隔保留
+        # 默认两档区间补足（数值单一来源 voice_config）；各处不同；已有长间隔保留
         ids = [f"L{i:02d}" for i in range(1, 21)]
         starts = {lid: i * 1.2 for i, lid in enumerate(ids)}
         starts["L10"] += 1.0  # 人为长间隔（约 1.2s），后续整体顺延
@@ -637,15 +639,16 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
         bounds = {k: (0.0, 1.0) for k in ids}
         new, adj, gaps = cn.apply_sentence_pauses(starts, bounds, ids,
                                                   beat_ids=["L20"])
+        defaults = voice_config.default_voice_config()
         for g in gaps:
-            lo, hi = (0.75, 0.95) if g["kind"] == "beat" else (0.45, 0.65)
+            lo, hi = defaults["pauseBeat"] if g["kind"] == "beat" else defaults["pauseNormal"]
             self.assertTrue(lo <= g["target_s"] <= hi, g)
             self.assertGreaterEqual(g["result_gap_s"], min(g["target_s"], g["gap_s"]))
         results = [g["result_gap_s"] for g in gaps if g["added_s"] > 0]
         self.assertEqual(len(results), len(set(results)))  # 每处不同
         long_gap = next(g for g in gaps if g["before"] == "L10")
         self.assertEqual(long_gap["added_s"], 0.0)  # 长间隔不压缩
-        self.assertGreater(long_gap["result_gap_s"], 0.65)
+        self.assertGreater(long_gap["result_gap_s"], defaults["pauseNormal"][1])
         # 确定性：同输入重跑结果一致
         again, _, gaps2 = cn.apply_sentence_pauses(starts, bounds, ids,
                                                    beat_ids=["L20"])
@@ -681,6 +684,24 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
             cn.apply_sentence_pauses(starts, bounds, list(starts),
                                      threshold=0.5, add=0.15)
 
+    def test_pause_custom_ranges_and_invalid(self):
+        ids = [f"L{i:02d}" for i in range(1, 13)]
+        starts = {lid: i * 1.1 for i, lid in enumerate(ids)}
+        bounds = {k: (0.0, 1.0) for k in ids}
+        _, _, gaps = cn.apply_sentence_pauses(
+            starts, bounds, ids, beat_ids=["L12"],
+            normal_range=[0.5, 0.7], beat_range=[0.9, 1.1])
+        for g in gaps:
+            lo, hi = (0.9, 1.1) if g["kind"] == "beat" else (0.5, 0.7)
+            self.assertTrue(lo <= g["target_s"] <= hi, g)
+            self.assertTrue(lo <= g["result_gap_s"] <= hi, g)
+        for bad in ([0.7, 0.5], [0.5, 0.5], [0.05, 0.5], [0.5, 1.6],
+                    [0.5], "0.5-0.7", [0.5, "x"], [True, 0.7]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                cn.apply_sentence_pauses(starts, bounds, ids, normal_range=bad)
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                cn.apply_sentence_pauses(starts, bounds, ids, beat_range=bad)
+
     def test_pause_apply_idempotent_and_param_change(self):
         with tempfile.TemporaryDirectory() as td:
             proj = write_project(Path(td))
@@ -692,18 +713,41 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
             words = json.loads((proj / "audio/vo/words.json").read_text(encoding="utf-8"))
             # 新规则：L02 普通档、L03 片尾 beat 档，间隔补足到各自目标
             applied = cn.apply_voice_pauses(proj, lines, words)
-            self.assertEqual(applied["normalRange"], list(cn.PAUSE_NORMAL_S))
+            self.assertEqual(applied["normalRange"],
+                             voice_config.default_voice_config()["pauseNormal"])
             self.assertNotIn("mode", applied)
             self.assertEqual(applied["beatIds"], ["L03"])
+            defaults = voice_config.default_voice_config()
             for g in applied["gaps"]:
-                lo, hi = (0.75, 0.95) if g["kind"] == "beat" else (0.45, 0.65)
+                lo, hi = defaults["pauseBeat"] if g["kind"] == "beat" else defaults["pauseNormal"]
                 self.assertTrue(lo <= g["result_gap_s"] <= hi, g)
             once = json.loads((proj / "film.json").read_text(encoding="utf-8"))
             cn.apply_voice_pauses(proj, lines, words)  # 重跑不叠加
             twice = json.loads((proj / "film.json").read_text(encoding="utf-8"))
             self.assertEqual(twice["voice"]["starts"], once["voice"]["starts"])
+            # 工程 config 改区间：重跑按新区间重算（从 baseStarts，不叠加）
+            film_c = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            film_c["voice"]["config"] = {**voice_config.default_voice_config(),
+                                         "pauseNormal": [0.5, 0.7],
+                                         "pauseBeat": [0.9, 1.1]}
+            (proj / "film.json").write_text(json.dumps(film_c), encoding="utf-8")
+            applied = cn.apply_voice_pauses(proj, lines, words)
+            self.assertEqual(applied["normalRange"], [0.5, 0.7])
+            self.assertEqual(applied["beatRange"], [0.9, 1.1])
+            for g in applied["gaps"]:
+                lo, hi = (0.9, 1.1) if g["kind"] == "beat" else (0.5, 0.7)
+                self.assertTrue(lo <= g["result_gap_s"] <= hi, g)
+            # 非法区间：cmd_voice 生成前拦下
+            film_c["voice"]["config"]["pauseNormal"] = [0.7, 0.5]
+            (proj / "film.json").write_text(json.dumps(film_c), encoding="utf-8")
+            with self.assertRaises(cn.StepError) as cm:
+                cn.cmd_voice(proj)
+            self.assertIn("停顿区间非法", str(cm.exception))
+            with self.assertRaises(cn.StepError):
+                cn.apply_voice_pauses(proj, lines, words)
             # 旧 film.voice.pause 已删除：出现即报错说清改法
             film2 = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            film2["voice"]["config"] = voice_config.default_voice_config()
             film2["voice"]["pause"] = {"threshold": 0.5, "add": 0.15}
             (proj / "film.json").write_text(json.dumps(film2), encoding="utf-8")
             with self.assertRaises(cn.StepError) as cm:

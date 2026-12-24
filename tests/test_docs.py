@@ -43,8 +43,6 @@ CORE_OWNERS = {
     "640×360": STEPS[4],
     "poster.jpg": STEPS[4],
     "−14 LUFS": STEPS[4],
-    "0.45–0.65s": STEPS[1],
-    "0.75–0.95s": STEPS[1],
     "65–70%": STEPS[2],
     "36 格": STEPS[2],
     "24 帧": STEPS[2],
@@ -104,6 +102,15 @@ class TestDocsPipeline(unittest.TestCase):
                     token, text,
                     f"核心参数 {token} 不得在 {path.relative_to(ROOT)} 复述，"
                     f"只留引用 {owner.relative_to(ROOT)}")
+
+    def test_pause_defaults_not_restated_in_docs(self):
+        # 停顿默认区间单一来源 tools/voice_config.py，文档只引用 voice.config
+        for path in SCAN_DOCS:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("0.45–0.65", text, path.relative_to(ROOT))
+            self.assertNotIn("0.75–0.95", text, path.relative_to(ROOT))
+        self.assertIn("pauseNormal", STEPS[1].read_text(encoding="utf-8"))
+        self.assertIn("pauseBeat", (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8"))
 
     def test_referenced_files_and_sections_exist(self):
         ref_re = re.compile(
