@@ -11,16 +11,16 @@
 
 工程目录至少含：
 
-- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,look?,dur,fps:30,width:1920,height:1080,cover?}, voice:{starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`
-  - `theme`：主题配置整份副本。全局默认只在 `lib/packs.mjs`（包 `caption.params` + `THEME_COLORS`），模板不存副本；`cn.py new` 建片时整份复制进 `film.json`，渲染与校验只读片内副本、直接改副本；改全局默认改 packs，只影响以后新建的片。无 theme 的旧工程回退当前包默认（编辑器打开时同样从 packs 复制）；theme 存在则须完整，缺字段/类型错/未知字段 validate 报错，不做合并补齐。
-  - `meta.pack` 选风格包，非默认包须显式写；旧 `meta.look` 兼容映射。未知包/未知 look/pack 与 look 不一致报错。规范见 `docs/PACKS.md`。
-  - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）。切点 a/b 在 0.5s 网格；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason` 且不超包限额。
-  - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差 >0.15s 时 validate 报错，不回写覆盖）。zh 按标点分 1–3 语块（无标点整句一块）、`{关键词}` 标高亮且至少一个可多个。纯文字拍写 `textOnly:true`（无 clause 时停留仍 ≥1.8s，时码由编译/校验口径处理，见 timeline 实现）。
+- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,dur,fps,width,height,cover?}, voice:{starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`（画幅与帧率数值见第 5 步「导出规格」）
+  - `theme`：主题配置整份副本。全局默认只在 `lib/packs.mjs`（包 `caption.params` + `THEME_COLORS`），模板不存副本；`cn.py new` 建片时整份复制进 `film.json`，渲染与校验只读片内副本、直接改副本；改全局默认改 packs，只影响以后新建的片。theme 必填且须完整：缺 theme、缺字段、类型错、未知字段 validate 均报错并说明补法（从 packs 默认整份复制），不做回退与合并补齐。
+  - `meta.pack` 选风格包，非默认包须显式写；未知包报错。规范见 `docs/PACKS.md`。
+  - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）。切点 a/b 在半拍网格（数值见第 4 步「剪辑与节奏」）；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason` 且不超限额（见第 4 步）。
+  - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差超容差时 validate 报错，容差见包 `validation.limits`，不回写覆盖）。zh 按标点分语块、`{关键词}` 标高亮，语块数与高亮口径见第 1 步。纯文字拍写 `textOnly:true`（停留口径见第 4 步，时码由编译/校验处理，见 timeline 实现）。
   - music: `{bpm, renderer:'original-synth'（默认）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}]}`（数值与禁令见 `steps/04-定调与分镜.md`「声音设计」）；foley/events 类型走白名单，禁令内类型硬报错。
-  - `blackFrames`/`flickerAllow`（可选）：`[{a,b,reason}]` 有意黑场/有意闪烁声明区间，`cn.py check` 逐帧纯黑与闪烁检测据此放行；格式非法 validate 硬报错。`voice.pause:{threshold,add}`（可选，旧规则兼容）：显式给出才走旧停顿规则，新片不用；默认句间停顿见 `steps/02-配音.md`「停顿与时码」；`cn.py voice` 应用后写 `voice.pauseApplied`（含 baseStarts 与每处 gaps，幂等）。
+  - `blackFrames`/`flickerAllow`（可选）：`[{a,b,reason}]` 有意黑场/有意闪烁声明区间，`cn.py check` 逐帧纯黑与闪烁检测据此放行；格式非法 validate 硬报错。句间停顿见 `steps/02-配音.md`「停顿与时码」；`cn.py voice` 应用后写 `voice.pauseApplied`（含 baseStarts 与每处 gaps，幂等）。
 - `film.compiled.json`（编译产物勿手改）：validate 成功写出，captions 已编译 t0/t1 带 `_compiled`；失败删陈旧产物。`main.js` 只读此文件，不存在报错不回退；`?film=` 仅调试。
 - `audio/lines.json`：配音行 `[{id,voice,speed,text,asr?}]`（英文缺省音色/语速/语言见 `steps/02-配音.md`「音色与生成」）。
-- `audio/vo/`：`<id>.wav`、`dur.json`、`words.json`（`{lineId:[[word,start,end],...]}`）、`voice-manifest.json`（自签哈希绑定，`cn.py voice` 写）。旧工程缺 manifest 先跑 `cn.py voice`（复用 wav 重跑 ASR）。
+- `audio/vo/`：`<id>.wav`、`dur.json`、`words.json`（`{lineId:[[word,start,end],...]}`）、`voice-manifest.json`（自签哈希绑定，`cn.py voice` 写）。缺 manifest 先跑 `cn.py voice`（复用 wav 重跑 ASR）。
 - `assets/`：预处理后的帧序列/图片；`raw/` 原始素材不进技能。params 内素材引用与顶层 asset 同查存在。
 - `SEGMENTS.md`：逐支登记扫描图、可用/禁用段、计划用途、裁切限制与场景组，文末按视觉规划表逐段对账。`segments.json`：精确选段清单 `{version:1,fps,size,segments:[{id,shot,source,in,dur,range?,forbidden?,crop?,out,speed?,upscaleLimit?,note?}]}`，`in/dur` 为源入点与成片时长，`range` 为批准可用窗，`crop` 为 `[宽,高,x,y]` 且宽高比与目标一致，`out` 在 `frames/` 下；`cn.py segments` 据此切帧并写报告，validate 核清单与帧数/镜头一致。
 - `custom.js`（可选）：`export function register(registerShot)` 注册定制镜头；选题 kind 只在此注册。未注册 kind 画可见报错面板，不静默黑帧。
@@ -39,14 +39,14 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 硬报错（退出码非零）：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、声音禁令、占比/连续/单镜/静态/切点/重复超限、credit/source 缺失、params 素材缺失、字体缺字、关键词为 0、fit 低于下限、地图/文件缺底图/bbox、check issues（阈值见第 4、5 步）。封面由 `cn.py cover`/`render` 产三比例（文件名与裁切口径见第 5 步，裁切读 `meta.cover.ratios`、无则居中），规则见第 4 步「首页即封面」，走同一 validate 前置。
 
-已知未闭环（不假装）：直调底层渲染、工程 `mix.py`、`ffmpeg` 无校验钩子，须走 `cn.py`；低清响度门、中文片英文锚词检查跳过、旧工程须先跑 `cn.py voice` 写 manifest。
+已知未闭环（不假装）：直调底层渲染、工程 `mix.py`、`ffmpeg` 无校验钩子，须走 `cn.py`；低清响度门、中文片英文锚词检查跳过。
 
 ## 共享库 API（lib/）
 
 - `lib/packs.mjs`（浏览器与 Node 共用）：风格包定义 `PACKS`、效果登记 `EFFECTS`、`resolvePack(meta,opts)`、`checkEffectCompat(shots,pack)`，规范见 `docs/PACKS.md`。
 - `lib/effects.mjs`：通用效果渲染（`createEffectRenderers(env)`，皮肤读包参数）、参数校验 `validateEffectParams`、声音事件 `effectSoundEvents`；参数非法 fail-closed。
-- `lib/caption-news.js`（浏览器 ES module）：导出 `PACKS`、`EFFECTS`、`resolvePack` 与兼容别名（恒为默认包）；`createEngine(canvas, film, opts)` 返回 `{render, texts, events, ready, preload, drawCover, components, helpers, duration, failedAssets, look, pack}`。film 须为编译产物，clause-only 抛错。组件名单以导出为准；内置 kind 只留通用 particleField/dataRows/colorCard，选题 kind 在各工程 custom.js。
-- `lib/timeline.mjs`（Node 纯逻辑）：导出 `validateFilm`（含包解析与效果兼容校验，`stats.pack` 为当前包）、`compileCaptions`、`captionTimingErrors`、`SHOT_TYPES` 与兼容别名。词时码接受元组与对象两种形状。
+- `lib/caption-news.js`（浏览器 ES module）：导出 `PACKS`、`EFFECTS`、`resolvePack`、`createEngine`；`createEngine(canvas, film, opts)` 返回 `{render, texts, events, ready, preload, drawCover, components, helpers, duration, failedAssets, tokens, pack}`。film 须为编译产物，clause-only 抛错。组件名单以导出为准；内置 kind 只留通用 particleField/dataRows/colorCard，选题 kind 在各工程 custom.js。
+- `lib/timeline.mjs`（Node 纯逻辑）：导出 `validateFilm`（含包解析与效果兼容校验，`stats.pack` 为当前包）、`compileCaptions`、`captionTimingErrors`、`SHOT_TYPES`。词时码接受元组与对象两种形状（ASR 输入健壮性）。
 - 字幕参数默认只在包 `caption.params`，建片时整份复制进 `film.theme`，片内副本权威；数值口径见 `steps/04-定调与分镜.md`「字幕参数」。
 
 ## 工具 CLI（tools/cn.py）
@@ -57,12 +57,12 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
 - 渲染复用 core/render，路径以技能目录为 LIB；正式流程只走 cn.py。
 
-## 编辑器（可选，与 Agent 无关）
+## 编辑器（固定启动，与 Agent 无关）
 
-`cn.py editor <工程目录> [--port N]`（默认 8765）：准备数据后启动本地服务，打印 URL。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走 480px 代理帧；改字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
+启动时点固定：第 4 步交分镜、第 5 步低清与全清交付时启动或保持，地址随交付物交用户（用户明确不用时跳过）。`cn.py editor <工程目录> [--port N]`（默认 8765）：准备数据后启动本地服务，打印 URL。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走低清代理帧；改字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
 
 - 准备产物在 `<工程>/.editor/`：`proxy/` 代理帧（同目录结构同文件名，已有跳过）、`mix.mp3`（混音压缩）、`editor-data.json`（编辑器数据与保存基线）。纯静态托管（无保存接口）时编辑器保存改为下载 `CHANGES.json` + `film.json`，由 Agent 写回。
-- `editor-data.json`：`{version, projectName, meta, shots, captions（带 t0/t1，zh 不带竖线）, theme（无 theme 时复制当前包默认整份）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
+- `editor-data.json`：`{version, projectName, meta, shots, captions（带 t0/t1，zh 不带竖线）, theme（工程 `film.json` 的整份副本，缺 theme 报错）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
 - 保存 `POST /api/save {project, changes}`：服务端以 `editor-data.json` 为基线重算字段级 diff（不信任客户端清单），写回前先跑字幕/主题校验（`lib/timeline.mjs` `validateCaptionsAndTheme`，与正式 validate 同一份规则），不合格返回明确错误且不写文件；合格才写回 `film.json`（字幕保留 clause、去掉编译时码；封面裁切存 `meta.cover.ratios`）并在工程根生成 `CHANGES.json`，同时刷新基线。`film.json` 在编辑期间被改过（sourceHash 不符）返回 409，不覆盖。
 - 渲染全清按钮：确认低清已审、字幕改字不自动重配音后，有未保存改动先保存，再 `POST /api/render`（无参数，固定命令 `cn.py render` → `cn.py check --file <out 最新 mp4>`，日志 `.editor/render.log`，单飞、渲染中再 POST 返回 409）；`GET /api/render` 返回 `{state:idle|running|done|error, startedAt, finishedAt, output, error}`，前端每 2 秒轮询显示状态。
 - `CHANGES.json`：`{savedAt, project, changes:[{path, oldValue, newValue, description（大白话）, redo:[...]}], todo:[去重后的待重做事项]}`。Agent 保存后读它照单重做，不用用户口头同步。影响规则：

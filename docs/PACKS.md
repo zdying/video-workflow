@@ -8,13 +8,13 @@
 
 现有包：
 
-- `caption-news`（字幕新闻，默认包）：账本 tokens（`ledger`）、语块字幕卡形态；转场集 hardCut（默认）/flash/cardSlide/splitOpen/gridRise/punchIn/mask/bandWipe（J03 强调色带擦除，双镜合成，入场镜声明 `params.effect="J03"`），无溶解、翻页、3D 翻转。
+- `caption-news`（字幕新闻，默认包）：账本 tokens（`ledger`）、语块字幕卡形态；转场集以包 `transitions` 为准（默认硬切，无溶解、翻页、3D 翻转；色带擦除走 J03 双镜合成声明）。
 - `aurora-night`（深蓝星尘，变体包）：继承 `caption-news` 全部语法，只换 tokens；须显式选用，不作默认。
-- `satellite-briefing`（卫星简报，独立包）：真实卫星/航拍影像为地面，分析层灰度（保留约五分之一色度）、发丝线测量标注、单暖强调色、主张层第二色；转场集 hardCut/scanSwap（软扫描前锋换图）/whipPan（甩镜）/punchIn/mask；校验阈值按测量镜头放宽（单镜 ≤10s；动态实拍占比不设下限，因卫星影像是静态板；示意连续上限与默认包一致）。画面语法与字幕新闻不同，故独立成包，不继承。
+- `satellite-briefing`（卫星简报，独立包）：真实卫星/航拍影像为地面，分析层灰度（保留约五分之一色度）、发丝线测量标注、单暖强调色、主张层第二色；转场集与校验阈值以包定义为准（测量镜头放宽口径见第 4 步「卫星简报」）。画面语法与字幕新闻不同，故独立成包，不继承。
 
 所有风格包共用同一套大字幕（中文大字+英文小字、语块错峰入场、关键词高亮，字号版式与字幕校验规则一致），只有皮肤色读包参数（如卫星包高亮为琥珀）。风格包差异只在画面语法（tokens、调色、转场、声音、镜头校验阈值），不另设字幕形态。
 
-选包：工程 `meta.pack` 写包 id。不写 `pack` 时按旧 `meta.look` 兼容映射（`ledger`→`caption-news`、`aurora-night`→`aurora-night`、`satellite-briefing`→`satellite-briefing`）；都不写用默认包。`pack` 与 `look` 同时写且不一致、未知包、未知 look，一律报错，不回退默认。引擎 `opts.pack`/`opts.look` 同口径覆盖 meta。`engine.pack` 为当前包 id，`engine.look` 为当前包 tokens 名（兼容旧读法）。
+选包：工程 `meta.pack` 写包 id，不写用默认包；未知包一律报错，不回退默认。引擎 `opts.pack` 同口径覆盖 meta。`engine.pack` 为当前包 id，`engine.tokens` 为当前包 tokens。
 
 新包接入：只在 `lib/packs.mjs` 登记包定义；转场集、声音体系、校验阈值与现有包不同时逐项写全，不靠代码里散落的默认值。包参数改动须同步自动测试并用示例工程抽帧复查。
 
@@ -38,9 +38,9 @@
 - 客串声明不写 `params.effect`：报错（须指明客串哪个效果）。
 - 转场不在当前包 `transitions` 内：校验报错，渲染同样抛错。
 
-## 兼容别名
+## 参数读取
 
-旧导出保留且恒等于默认包对应参数：`CAPTION_PARAMS`、`FLASH_PARAMS`、`TRANSITIONS`、`LOOKS`、`VISUAL_PARAMS`（引擎侧）、`VALIDATION_LIMITS`、`BANNED_SOUND_TOKENS`、`ALLOWED_EVENT_TYPES`（校验侧）。新代码读包，不新增全局写死参数。
+不设全局别名导出：字幕参数、调色、转场集、声音白名单、校验阈值一律读当前包（`pack.caption.params` / `pack.grade` / `pack.transitions` / `pack.sound` / `pack.validation`），不新增全局写死参数。
 
 ## 卫星简报效果（E06–E11）
 

@@ -4,15 +4,15 @@
 
 **默认包 `caption-news`**（账本 `ledger` tokens）：组件侧默认照片推镜 1→1.028、定格时间码 chip 默认开、无星尘/半透明条带/扫描光带/辉光叠层，颜色按语义取不轮换。
 
-变体包与独立包（`aurora-night`、`satellite-briefing` 等）见 `docs/PACKS.md`，须 `film.meta.pack`（或旧 `meta.look`）显式选用非默认；未知包/未知 look 抛错。`VISUAL_PARAMS` 恒为默认包 tokens，当前包见 `engine.pack`，当前 tokens 见 `engine.look`/`helpers.lookParams`。
+变体包与独立包（`aurora-night`、`satellite-briefing` 等）见 `docs/PACKS.md`，非默认包须 `film.meta.pack` 显式选用；未知包抛错。当前包见 `engine.pack`，当前 tokens 见 `engine.tokens`/`helpers.tokens`。
 
 ## lib/caption-news.js（浏览器）
 
-入口：`createEngine(canvas, film, {customShots, assetBase, pack})`，返回 `{ready, render(t), texts(), events(), preload(t), drawCover(t), components, helpers, pack, look}`；`render(t)` 同步绘制任意时刻一帧（确定性），`events()` 为拟音事件表（禁令见第 4 步「声音设计」），`drawCover` 规则见第 4 步「首页即封面」。
+入口：`createEngine(canvas, film, {customShots, assetBase, pack})`，返回 `{ready, render(t), texts(), events(), preload(t), drawCover(t), components, helpers, pack, tokens}`；`render(t)` 同步绘制任意时刻一帧（确定性），`events()` 为拟音事件表（禁令见第 4 步「声音设计」），`drawCover` 规则见第 4 步「首页即封面」。
 
-film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编译，见 `docs/CONTRACT.md`）；clause-only 字幕进引擎直接抛错，不静默丢弃。`inOffset` 已移除，入场提前量只由编译器 leadIn 决定。
+film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编译，见 `docs/CONTRACT.md`）；clause-only 字幕进引擎直接抛错，不静默丢弃；入场提前量只由编译器 leadIn 决定。
 
-组件经 `engine.components` 暴露通用原语与 `effect*` 效果组件，名单以 `lib/caption-news.js` 导出为准；工具 `engine.helpers`：缓动、mulberry/hash01、hexA、gradeOverlay、`VISUAL_PARAMS`、`lookParams`、`ACCENTS`、`TRANSITIONS`。
+组件经 `engine.components` 暴露通用原语与 `effect*` 效果组件，名单以 `lib/caption-news.js` 导出为准；工具 `engine.helpers`：缓动、mulberry/hash01、hexA、gradeOverlay、`tokens`、`accents`、`transitions`。
 
 镜头类型与参数约定见 `lib/caption-news.js` 文件头注释与模板 `template/film.json`。选题专属示意图用定制镜头：`type:"custom"` 加 `params.kind`，或 `type:"custom:<名>"`，在工程 `custom.js` 用 `registerShot` 注册回调，复用字幕、时间轴与素材系统，不改共享库。未注册 kind 画可见报错面板，绝不静默黑帧。转场 `params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`），集外抛错。通用效果镜头用 `type:"effect"` 加 `params.effect` 编号（A02 用 title、C04 用 barChart 增强），参数口径见效果登记表，兼容与参数校验见 `docs/PACKS.md`。
 
@@ -29,8 +29,8 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **文件（fail-closed）**：须真实页面图 `asset` 与高亮 bbox `marks`；缺失抛错。原句引号版式：大页裁切聚焦、高亮 multiply 左→右扫过原句、左侧大引号窄条；PDF 220dpi、白纸深桌慢推，高亮取 `pdftotext -bbox`，必读印刷字重排。
 - **照片/实拍**：调色见 `steps/03-素材.md`「画面可用性与预处理」；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。
 - **钩子**：字阶分明（kicker 小字 + 高亮块大数字 + 单位/主题词），整行等比适配不裁切。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
-- **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，`FLASH_PARAMS` 共用）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
-- **封面**：`drawCover` 产出封面帧，规则见第 4 步「首页即封面」；`meta.cover.overlayTitle=true` 仅供旧工程显式兼容叠加，默认关。
+- **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，读包 `grade.flash`）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
+- **封面**：`drawCover` 产出首页完成帧原帧，规则见第 4 步「首页即封面」。
 - **角标**：栏目短名高亮块（`meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh`，缺省 `meta.titleZh`），不加英文重复。
 
 字幕参数默认只在包 `caption.params`，建片整份复制进 `film.theme` 后以片内副本为准，数值见第 4 步「字幕参数」；阴影单层不叠绘，高亮字在高亮块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
@@ -45,7 +45,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 
 ## 工具实现要点
 
-- 配音：`core/tts/tts.py` 英文缺省见 `steps/02-配音.md`，`lang` 未写按音色前缀推导（bm_/bf_→en-gb、am_/af_→en-us）；中文 `core/tts/tts_zh.py`。生成、转写、停顿与 manifest 口径见第 2 步。
+- 配音：`core/tts/tts.py` 英文缺省见 `steps/02-配音.md`，`lang` 未写按音色前缀推导（bm_/bf_→en-gb、am_/af_→en-us、zf_/zm_→cmn）；中文 `core/tts/tts_zh.py`。生成、转写、停顿与 manifest 口径见第 2 步。
 - 自检与计时：`cn.py check` 口径见 `steps/05-渲染.md`「机器检测与异常复查」，`flicker` 见 `steps/03-素材.md`；子命令自动记时到工程 `out/timing-log.jsonl`。
 - 配乐依赖：`sh scripts/setup.sh deps music` 只装配乐 Python 依赖；采样库可选包默认不下载，确认后下载存 `core/audio/instruments/`；sampler 按乐器名渲染。声音规则见第 4 步「声音设计」。
 - 字体子集离线下载失败时 `cn.py fonts` 明确报错非零退出，不回退系统字体；已有子集覆盖全部文本时离线直接通过。

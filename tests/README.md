@@ -20,15 +20,12 @@ node tests/regression.mjs                                 # 字幕样本回归�
 ### timeline.test.mjs（node --test）
 
 测 `lib/timeline.mjs` 的 `validateFilm` / `compileCaptions` /
-`captionTimingErrors` / `SHOT_TYPES` / `CAPTION_PARAMS`：
+`captionTimingErrors` / `SHOT_TYPES`，字幕参数读 `lib/packs.mjs` 当前包：
 
-- **规范参数锁定**：错峰 0.22、入场 0.38、缩放 1.12、黄块展开 0.30、
-  英文淡入 0.40、提前 0.2、句后 0.4、88/33px、x120、基线 948/1014、
-  蜂蜜黄 #FFC21A、象牙白 #F7F5EF、墨色 #0E0E0C，逐项断言；
-  若库暴露字重/阴影字段，另锁 900 字重、无阴影。
+- **规范参数锁定**：字幕入场、字号、坐标与色义逐项断言（数值出处第 4 步「字幕参数」，代码单一来源 `lib/packs.mjs`）；字重中文 900、英文 500，单层软阴影。
 - 合法 film（含 clause 形式字幕）通过；镜头重叠、镜头超 6 秒、未知镜头类型、
-  字幕超长（48 字塞一条）、无关键词高亮、停留 <1.8 秒、t1≤t0、超出片长均报错。
-- clause 编译：t0 = 首词 start − 0.2（下限 0）、t1 = 末词 end + 0.4
+  字幕超长、无关键词高亮、停留过短、t1≤t0、超出片长均报错。
+- clause 编译：t0 = 首词 start − leadIn（下限 0）、t1 = 末词 end + holdAfter
   且不越过下一条 t0，编译后保留 id/zh/en/clause；
   整体错位 0.8 秒、提前消失均被 `captionTimingErrors` 检出。
 - 词级时码用库已文档化形状 `{lineId: [{word, start, end}]}`；
@@ -40,21 +37,21 @@ node tests/regression.mjs                                 # 字幕样本回归�
 
 ### visual.test.mjs（node --test）
 
-测 `lib/caption-news.js` 视觉系统：默认账本 `ledger` 参数（#151512、色义、
+测 `lib/caption-news.js` 视觉系统：默认包账本 tokens（色义、
 暖调色、无星尘/条带/扫描）与 `aurora-night` 显式预设、字幕规范参数、
 转场固定集、选题 kind 不在共享库而在工程 `custom.js`
 注册后可渲染、流向方向（slope 0、粒子 x 随 t 增大、箭头向右）、
 freeze 时间码 chip 默认开、地图/文件 fail-closed 抛错、clause-only
 字幕进引擎抛错。用 mock canvas 记录绘制调用，离线运行。
 
-预期：全绿（12 条）。
+预期：全绿。
 
 ### test_tools.py（python unittest）
 
 测 `tools/cn.py` 可离线测的部分（临时目录建工程，不碰真实素材）：
 
 - `--help` 列出子命令；未知子命令非零退出。
-- `new <dir>` 生成 film.json，meta 为 1920×1080 / 30fps。
+- `new <dir>` 生成 film.json，画幅与帧率符合第 5 步导出规格。
 - `validate`：合法工程（带占位素材文件）退出码 0；镜头重叠+无关键词高亮+
   短停留的非法工程非零退出并说明原因；不存在的工程非零退出。
 - `check` 报告结构：无成片时要么非零退出并说明缺什么，要么写出
@@ -66,7 +63,7 @@ freeze 时间码 chip 默认开、地图/文件 fail-closed 抛错、clause-only
 ### regression.mjs / regression.md
 
 代表性字幕样本（共 15 条，内嵌）的布局宽度与
-时序离线核算，输出对照表；参数取共享库 `CAPTION_PARAMS`，与规范漂移时
+时序离线核算，输出对照表；参数取共享库 `lib/packs.mjs` 默认包字幕参数，与规范漂移时
 退出码 1。样本已知差异（短停留、片头提前量 0、下一句截断）只标记 ⚠。
 视觉回归抽帧步骤（亲自看图）在 regression.md。
 
@@ -87,5 +84,5 @@ freeze 时间码 chip 默认开、地图/文件 fail-closed 抛错、clause-only
    元组与对象两种形状，timeline 兼容性测试通过。
 2. 直接调 `core/render/still.mjs`、工程 `mix.py`、`ffmpeg` 无校验钩子，
    测试不覆盖此绕过路径；正式流程只走 `tools/cn.py`。
-3. sample 响度门、中文片英文锚词检查跳过等未闭环项见 `docs/CONTRACT.md`
+3. 低清响度门、中文片英文锚词检查跳过等未闭环项见 `docs/CONTRACT.md`
    「编译与 fail-closed 流程」已知未闭环，测试通过不替代人工验收。

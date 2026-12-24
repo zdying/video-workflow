@@ -1,7 +1,7 @@
 // tests/regression.mjs — 字幕样本回归核算（离线，只读）
 // 用法：node tests/regression.mjs [--json] [--out <path.md>]
 // 用内嵌代表性字幕样本（语块/关键词/英文行/时序），
-// 用共享库 CAPTION_PARAMS（lib 未就绪时用规范常量并警告）核算布局宽度与时序，
+// 用共享库 lib/packs.mjs 默认包字幕参数核算布局宽度与时序，
 // 输出对照表。宽度为确定性估算模型（无 canvas 时的离线近似），
 // 真实像素宽度以浏览器 measureText 与抽帧目检为准（见 regression.md）。
 // 退出码：参数与规范漂移 -> 1；样本已知差异（短停留等）只标记 ⚠，不判失败。
@@ -16,25 +16,21 @@ const LOCKED = {
   chunkStagger: 0.22, chunkIn: 0.38, scaleFrom: 1.12, highlightWipe: 0.30,
   enFade: 0.40, leadIn: 0.2, holdAfter: 0.4, zhSize: 88, enSize: 44,
   x: 120, zhY: 948, enY: 1014, honey: '#FFC21A', ivory: '#F7F5EF', ink: '#0E0E0C',
+  chunkGap: 10, keywordGap: 10, minFit: 0.82, maxLineWidth: 1680,
 };
-// 布局常量：
-const CHUNK_GAP = 18;   // 语块间距
-const KW_GAP = 24;      // 黄块与前后文间距（实测宽度 + 留间距）
-const MAX_W = 1680;     // 字幕可用宽度（x=120 起，右留 120）
-const MIN_DWELL = 1.8;  // 字幕最短停留（样本短句为已知差异）
+const MIN_DWELL = 1.8;  // 字幕最短停留（样本短句为已知差异；与 packs validation.limits.minCaptionDur 一致）
 
-let params = { ...LOCKED };
-let paramSource = '规范常量（lib/timeline.mjs 未就绪）';
-const libPath = path.join(here, '..', 'lib', 'timeline.mjs');
-let drift = [];
-if (existsSync(libPath)) {
-  const lib = await import(libPath);
-  params = { ...LOCKED, ...lib.CAPTION_PARAMS };
-  paramSource = 'lib/timeline.mjs CAPTION_PARAMS';
-  drift = Object.entries(LOCKED)
-    .filter(([k, v]) => lib.CAPTION_PARAMS?.[k] !== v)
-    .map(([k, v]) => `${k}: 规范 ${v}，库内 ${lib.CAPTION_PARAMS?.[k]}`);
-}
+const libPath = path.join(here, '..', 'lib', 'packs.mjs');
+if (!existsSync(libPath)) { console.error('lib/packs.mjs 缺失，无法核算'); process.exit(1); }
+const lib = await import(libPath);
+const packParams = lib.PACKS[lib.DEFAULT_PACK].caption.params;
+const params = { ...packParams };
+const paramSource = 'lib/packs.mjs 默认包 caption.params';
+const drift = Object.entries(LOCKED)
+  .filter(([k, v]) => packParams?.[k] !== v)
+  .map(([k, v]) => `${k}: 规范 ${v}，库内 ${packParams?.[k]}`);
+if (lib.PACKS[lib.DEFAULT_PACK].validation.limits.minCaptionDur !== MIN_DWELL)
+  drift.push(`minCaptionDur: 规范 ${MIN_DWELL}，库内 ${lib.PACKS[lib.DEFAULT_PACK].validation.limits.minCaptionDur}`);
 
 // —— 代表性样本（内嵌，覆盖普通句/日期数字/长数字/短句/强调句）——
 // 归一化：{source,id,t0,t1,chunks[],keyword,en,speechStart?,speechEnd?}
@@ -74,20 +70,20 @@ const textW = (s, size) => [...s].reduce((w, ch) => w + charEm(ch) * size, 0);
 
 function audit(c) {
   // 中文行总宽：语块宽 + 语块间距 + 黄块前后间距（关键词不在块首/块尾才各加一侧）
-  let zhW = c.chunks.reduce((w, ch) => w + textW(ch, params.zhSize) + CHUNK_GAP, 0);
+  let zhW = c.chunks.reduce((w, ch) => w + textW(ch, params.zhSize) + params.chunkGap, 0);
   const kwChunk = c.chunks.find((ch) => c.keyword && ch.includes(c.keyword));
   if (kwChunk) {
-    if (!kwChunk.startsWith(c.keyword)) zhW += KW_GAP;
-    if (!kwChunk.endsWith(c.keyword)) zhW += KW_GAP;
+    if (!kwChunk.startsWith(c.keyword)) zhW += params.keywordGap;
+    if (!kwChunk.endsWith(c.keyword)) zhW += params.keywordGap;
   }
-  const fit = Math.min(1, MAX_W / zhW);
+  const fit = Math.min(1, params.maxLineWidth / zhW);
   const enW = textW(c.en, params.enSize);
   const dwell = c.t1 - c.t0;
   const lead = c.speechStart != null ? c.speechStart - c.t0 : null;
   const tail = c.speechEnd != null ? c.t1 - c.speechEnd : null;
   const flags = [];
-  if (fit < 0.85) flags.push(`中文行需缩放至 ${(fit * 100).toFixed(0)}%（有效字号 ${(params.zhSize * fit).toFixed(0)}px）`);
-  if (enW > MAX_W) flags.push(`英文行估宽 ${enW.toFixed(0)}px 超 ${MAX_W}px`);
+  if (fit < params.minFit) flags.push(`中文行需缩放至 ${(fit * 100).toFixed(0)}%（有效字号 ${(params.zhSize * fit).toFixed(0)}px）`);
+  if (enW > params.maxLineWidth) flags.push(`英文行估宽 ${enW.toFixed(0)}px 超 ${params.maxLineWidth}px`);
   if (dwell < MIN_DWELL) flags.push(`停留 ${dwell.toFixed(2)}s < ${MIN_DWELL}s（旧片短句，已知差异）`);
   if (lead != null && Math.abs(lead - params.leadIn) > 0.15) flags.push(`提前量 ${lead.toFixed(2)}s ≠ ${params.leadIn}s`);
   if (tail != null && tail < -0.05) flags.push(`字幕在配音结束前 ${(-tail).toFixed(2)}s 消失（下一句截断）`);

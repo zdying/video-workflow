@@ -31,6 +31,10 @@ python3 tools/cn.py render <project> --low   # 低清全片，审过再渲全清
 python3 tools/cn.py check <project> --file <低清全片实际路径>
 python3 tools/cn.py render <project>
 python3 tools/cn.py check <project> --file <全清成片实际路径>
+python3 tools/cn.py cover <project>   # 单独产封面三比例
+python3 tools/cn.py srt <project>     # 单独产字幕文件
+python3 tools/cn.py flicker <project> --file <素材>  # 素材整幅闪烁预检
+python3 tools/cn.py editor <project>  # 本地编辑器（分镜/低清/全清交付时启动）
 ```
 
 系统工具需自行安装：Node 20+、ffmpeg 7+、Python 3.11+（或 uv）。缺失时安装脚本明确报告，不会假装成功。目录分工见 `docs/CONTRACT.md`「目录分工」；做片按 `SKILL.md` 流水线与对应 `steps/` 文档推进；工具实现细节见 `docs/COMPONENTS.md`「工具实现要点」。
@@ -44,6 +48,6 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 
 ## 已知限制
 
-- 只做字幕新闻横屏；其他风格与竖屏不在范围内。
+- 只做横屏 16:9，不支持竖屏；风格包三套（字幕新闻默认、深蓝星尘变体、卫星简报独立包，见 `docs/PACKS.md`），包外风格不在范围内。
 - 配音模型与乐器采样体积大，不进技能包；必需包由 `scripts/setup.sh resources` 一次性下载，采样库可选，版本由 `scripts/assets.json` 钉死校验；离线时相关步骤明确报错。
 - 最终生产级验收需要一支完整新片全程走本技能并经逐关口确认；在此之前，示例与回归只证明工具链与组件可用，不替代新片验收。

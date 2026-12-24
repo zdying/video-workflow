@@ -11,7 +11,11 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILL = ROOT / "SKILL.md"
 README = ROOT / "README.md"
-DOCS = [ROOT / "docs" / "CONTRACT.md", ROOT / "docs" / "COMPONENTS.md"]
+DOCS = [ROOT / "docs" / "CONTRACT.md", ROOT / "docs" / "COMPONENTS.md",
+        ROOT / "docs" / "PACKS.md"]
+CHANGELOG = ROOT / "CHANGELOG.md"
+TEST_DOCS = [ROOT / "tests" / "README.md", ROOT / "tests" / "regression.md"]
+TEMPLATE = ROOT / "template" / "film.json"
 STEPS = [
     ROOT / "steps" / "01-文案.md",
     ROOT / "steps" / "02-配音.md",
@@ -20,6 +24,8 @@ STEPS = [
     ROOT / "steps" / "05-渲染.md",
 ]
 ALL_DOCS = [SKILL, README, *DOCS, *STEPS]
+# 数值锁定扫描面：全部文档 + CHANGELOG + tests 文档 + 模板注释
+SCAN_DOCS = [*ALL_DOCS, CHANGELOG, *TEST_DOCS, TEMPLATE]
 
 # 核心参数数值及唯一归属；同一数字的不同参数用带语境的词组区分。
 CORE_OWNERS = {
@@ -37,6 +43,24 @@ CORE_OWNERS = {
     "640×360": STEPS[4],
     "poster.jpg": STEPS[4],
     "−14 LUFS": STEPS[4],
+    "0.45–0.65s": STEPS[1],
+    "0.75–0.95s": STEPS[1],
+    "65–70%": STEPS[2],
+    "36 格": STEPS[2],
+    "24 帧": STEPS[2],
+    "20 件": STEPS[2],
+    "硬下限 50%": STEPS[3],
+    "12s": STEPS[3],
+    "单镜头 ≤约 6s": STEPS[3],
+    "静态短停 ≤3s": STEPS[3],
+    "44px": STEPS[3],
+    "语块间距 10px": STEPS[3],
+    "120 BPM": STEPS[3],
+    "48 字": STEPS[3],
+    "客串效果全片 ≤2 镜": STEPS[3],
+    "单镜 ≤10s": STEPS[3],
+    "YAVG≤20": STEPS[4],
+    "-45dB": STEPS[4],
 }
 
 STEP_HEADER_LABELS = ["读什么", "不读什么", "输入", "产出", "自检", "关口"]
@@ -69,7 +93,7 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertIn("异常才读", render)
 
     def test_core_tokens_only_in_owner_step(self):
-        texts = {path: path.read_text(encoding="utf-8") for path in ALL_DOCS}
+        texts = {path: path.read_text(encoding="utf-8") for path in SCAN_DOCS}
         for token, owner in CORE_OWNERS.items():
             self.assertIn(token, texts[owner],
                           f"核心参数 {token} 应在归属文件 {owner.relative_to(ROOT)}")
