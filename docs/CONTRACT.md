@@ -78,6 +78,25 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 | meta 标题/角标 | 首页与封面重渲 |
 | 封面裁切 | 只重产封面三比例（`cn.py cover`） |
 
+## 例外开关登记
+
+例外只许下表字段；新例外先登记再写代码。数值口径见所属步骤，本表不复述。
+
+| 字段 | 作用 | 谁能用 |
+|---|---|---|
+| `meta.restoreExceptions:[{rule,reason}]` | 指定硬规则降为警告并留痕（还原旧片用，不得为过校验改画面） | 还原工程显式声明，写 reason |
+| `film.blackFrames` / `film.flickerAllow` | 声明有意黑场 / 有意强闪区间，check/flicker 放行该区间 | 确有意为之时声明区间 |
+| `captions[].dwellException` | 短分句停留不足的编译留痕，审计据此放行 | 只由时码编译写入，不手写 |
+| `params.hookEnExclusive:true` | custom 钩子镜声明英文行与字幕互斥 | custom 钩子镜 |
+| `params.guest:true` + `params.guestReason` | 借用客串效果并写理由（上限见第 4 步） | 客串效果镜，两字段缺一报错 |
+| `music.samplerApproved:true` | 采样配乐经用户确认 | 用户确认后才写 |
+| `meta.voicePlaceholder:true` | 占位配音标记；validate/render/交付一律硬报错 | 仅占位阶段，交付前必须删 |
+| `params.sourceTag:false` | 不画左上来源标签（`source` 数据仍必填校验） | 首页等来源只留署名一处时 |
+| `voice.noCaptionLines` | 无字幕口播标记：一字段两种条目，字符串=整行，`{line,startWord,endWord}`=词范围 | 口播无对应字幕处显式标记 |
+| `voice.clips:{lineId:秒}` | 声明该行只用前 N 秒（样片截断，混音同样截断） | 截断样片；截断后口播词须用 noCaptionLines 标记 |
+| `params.compareSameAsset:true` | 同镜同素材多面板对比，免同段重复报错 | 确为同素材对比时 |
+| `params.srcRange:[起,止]` / `srcIn`+`srcOut` | 标明该镜用源素材哪一段，同素材复用须各段不同 | 同素材多镜复用时必填 |
+
 ## 用量统计
 
 用量统计是平台适配项，不改变制作流程：开工记时刻与会话标识，定稿时汇总主+子 Agent 实际输入/输出用量与耗时；换会话交接单带标识与累计数。无逐调用实际记录时明说无法统计，不估算冒充。
