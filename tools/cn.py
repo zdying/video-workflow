@@ -429,6 +429,7 @@ def timeline_bridge(film, words, starts, lines=None):
             "noCaptionLines": voice.get("noCaptionLines") or [],
             "noCaptionRanges": voice.get("noCaption") or [],
             "shots": film.get("shots") or [],
+            "theme": film.get("theme"),
             "asrLines": {ln["id"]: ln["asr"] for ln in (lines or [])
                          if isinstance(ln, dict) and ln.get("id") and ln.get("asr")},
             "lineTexts": {ln["id"]: ln["text"] for ln in (lines or [])
@@ -1021,13 +1022,13 @@ def _hash_path_into(h, p: Path):
 
 
 def fingerprint(proj, film, a, b):
-    """分段缓存指纹：镜头/编译字幕/meta + params 素材（含帧序列文件清单）+
+    """分段缓存指纹：镜头/编译字幕/meta/theme + params 素材（含帧序列文件清单）+
     fonts + main/custom/index + lib/caption-news.js + lib/timeline.mjs + lib/packs.mjs + lib/effects.mjs。
     换帧/换字体/换校验库都不会命中旧画面。帧序列用文件名+大小+mtime 入指纹
     （全量内容哈希对长帧序列太贵；单文件素材 ≤64MB 用内容哈希）。"""
     h = hashlib.sha256()
     seg_shots = [s for s in film.get("shots", []) if s["b"] > a and s["a"] < b]
-    seg = {"meta": film.get("meta"), "shots": seg_shots,
+    seg = {"meta": film.get("meta"), "theme": film.get("theme"), "shots": seg_shots,
            "captions": [c for c in film.get("captions", []) if c.get("t1", 0) > a and c.get("t0", 0) < b],
            "range": [a, b]}
     h.update(json.dumps(seg, ensure_ascii=False, sort_keys=True).encode())

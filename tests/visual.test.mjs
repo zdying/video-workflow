@@ -94,7 +94,7 @@ test('字幕规范参数锁定（规范版）', () => {
   assert.equal(CAPTION_PARAMS.leadIn, 0.2);
   assert.equal(CAPTION_PARAMS.holdAfter, 0.4);
   assert.equal(CAPTION_PARAMS.zhSize, 88);
-  assert.equal(CAPTION_PARAMS.enSize, 33);
+  assert.equal(CAPTION_PARAMS.enSize, 44);
   assert.equal(CAPTION_PARAMS.x, 120);
   assert.equal(CAPTION_PARAMS.zhY, 948);
   assert.equal(CAPTION_PARAMS.enY, 1014);

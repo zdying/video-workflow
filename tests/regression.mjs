@@ -14,7 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // 本技能规范参数（与 timeline.test.mjs 的锁定值一致）。
 const LOCKED = {
   chunkStagger: 0.22, chunkIn: 0.38, scaleFrom: 1.12, highlightWipe: 0.30,
-  enFade: 0.40, leadIn: 0.2, holdAfter: 0.4, zhSize: 88, enSize: 33,
+  enFade: 0.40, leadIn: 0.2, holdAfter: 0.4, zhSize: 88, enSize: 44,
   x: 120, zhY: 948, enY: 1014, honey: '#FFC21A', ivory: '#F7F5EF', ink: '#0E0E0C',
 };
 // 布局常量：

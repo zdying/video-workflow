@@ -3,7 +3,8 @@
 // 原生效果异包报错、客串声明与限额、登记表覆盖全部镜头类型。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PACKS, EFFECTS, resolvePack, checkEffectCompat } from '../lib/packs.mjs';
+import { PACKS, EFFECTS, resolvePack, checkEffectCompat, resolveTheme, defaultTheme, THEME_COLORS } from '../lib/packs.mjs';
+import fs from 'node:fs';
 import { validateFilm, SHOT_TYPES } from '../lib/timeline.mjs';
 import { createEngine } from '../lib/caption-news.js';
 
@@ -181,4 +182,73 @@ test('卫星简报包：画面语法独立、所有风格包共用同一套大�
   assert.match(checkEffectCompat(strip, PACKS['satellite-briefing']).join('\n'), /未在效果登记表登记/);
   const engine = createEngine(mockCanvas(), engineFilm({ pack: 'satellite-briefing' }), { autoRedraw: false });
   assert.equal(engine.pack, 'satellite-briefing');
+});
+
+// ---------- 主题配置 theme（单片整份副本） ----------
+
+test('theme：无 theme 回退当前包默认整份副本（旧工程兼容）', () => {
+  const pack = PACKS['caption-news'];
+  const r = resolveTheme({}, pack);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.theme.caption, { ...pack.caption.params });
+  assert.deepEqual(r.theme.colors, { ...THEME_COLORS });
+  // 卫星包无 theme 回退卫星皮肤色，不串默认包颜色
+  const sat = resolveTheme({}, PACKS['satellite-briefing']);
+  assert.equal(sat.theme.caption.honey, PACKS['satellite-briefing'].caption.params.honey);
+  // 副本可改且不污染全局默认
+  r.theme.caption.enSize = 99;
+  assert.equal(pack.caption.params.enSize, 44);
+});
+
+test('theme：template/film.json 带整份默认副本且与代码默认逐项一致', () => {
+  const tpl = JSON.parse(fs.readFileSync(new URL('../template/film.json', import.meta.url), 'utf8'));
+  const r = resolveTheme(tpl, PACKS['caption-news']);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.theme, defaultTheme(PACKS['caption-news']));
+});
+
+test('theme：缺字段/类型错/未知字段报错，不静默补齐', () => {
+  const pack = PACKS['caption-news'];
+  const missing = defaultTheme(pack); delete missing.caption.enSize;
+  assert.match(resolveTheme({ theme: missing }, pack).errors.join('\n'), /theme\.caption\.enSize 缺失/);
+  const wrongType = defaultTheme(pack); wrongType.caption.enSize = '44';
+  assert.match(resolveTheme({ theme: wrongType }, pack).errors.join('\n'), /theme\.caption\.enSize.*必须是数字/);
+  const wrongColor = defaultTheme(pack); wrongColor.colors.dim = 123;
+  assert.match(resolveTheme({ theme: wrongColor }, pack).errors.join('\n'), /theme\.colors\.dim.*非空字符串/);
+  const unknown = defaultTheme(pack); unknown.caption.enSzie = 44;
+  assert.match(resolveTheme({ theme: unknown }, pack).errors.join('\n'), /theme\.caption\.enSzie 未知字段/);
+  assert.match(resolveTheme({ theme: 'dark' }, pack).errors.join('\n'), /film\.theme 必须是对象/);
+  assert.deepEqual(resolveTheme({ theme: null }, pack).errors, []); // null 视同无 theme（桥接传参）
+  assert.match(resolveTheme({ theme: { caption: defaultTheme(pack).caption } }, pack).errors.join('\n'), /theme\.colors 必须是对象/);
+});
+
+test('theme：引擎读副本（改 enSize 生效），坏 theme 抛错，无 theme 照常', () => {
+  const film = engineFilm();
+  const dflt = createEngine(mockCanvas(), film, { autoRedraw: false });
+  assert.equal(dflt.theme.caption.enSize, 44);
+  assert.equal(dflt.helpers.captionParams.enSize, 44);
+  const edited = engineFilm();
+  edited.theme = defaultTheme(PACKS['caption-news']);
+  edited.theme.caption.enSize = 60;
+  edited.theme.colors.dim = 'rgba(255,0,0,1)';
+  const eng = createEngine(mockCanvas(), edited, { autoRedraw: false });
+  assert.equal(eng.theme.caption.enSize, 60);
+  assert.equal(eng.helpers.captionParams.enSize, 60);
+  assert.equal(eng.helpers.C.dim, 'rgba(255,0,0,1)');
+  const bad = engineFilm();
+  bad.theme = defaultTheme(PACKS['caption-news']);
+  bad.theme.caption.zhSize = 'big';
+  assert.throws(() => createEngine(mockCanvas(), bad, { autoRedraw: false }), /theme\.caption\.zhSize.*必须是数字/);
+});
+
+test('theme：validateFilm 校验 theme 并读副本参数', () => {
+  const bad = minimalFilm();
+  bad.theme = defaultTheme(PACKS['caption-news']);
+  delete bad.theme.colors.rule;
+  const r = validateFilm(bad);
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join('\n'), /theme\.colors\.rule 缺失/);
+  const good = minimalFilm();
+  good.theme = defaultTheme(PACKS['caption-news']);
+  assert.doesNotMatch(validateFilm(good).errors.join('\n'), /theme/);
 });
