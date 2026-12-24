@@ -28,7 +28,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **地图（fail-closed）**：须 Natural Earth 真实底图 `asset`（声明 `params.mapSource`）或区域几何 `regions` 且投影 Albers；缺失/不对抛错不画假陆地。五阶单色填充、无数据暗灰+「未单列」图例、主体高亮描边+引线、推近主体；红线见第 3 步「地图红线」。
 - **文件（fail-closed）**：须真实页面图 `asset` 与高亮 bbox `marks`；缺失抛错。原句引号版式：大页裁切聚焦、高亮 multiply 左→右扫过原句、左侧大引号窄条；PDF 220dpi、白纸深桌慢推，高亮取 `pdftotext -bbox`，必读印刷字重排。
 - **照片/实拍**：调色见 `steps/03-素材.md`「画面可用性与预处理」；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。
-- **钩子**：字阶分明（kicker 小字 + 高亮块大数字 + 单位/主题词），整行等比适配不裁切。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
+- **钩子**：字阶分明（kicker 小字 + 高亮块大数字 + 单位/主题词），整行等比适配不裁切。版式量全是镜头标量 params、编辑器可调：`kickerGap` 说明行基线到黄块顶距离、`blockPadX/blockPadRight` 黄块左右内边距、`unitGap` 单位间距、`unitInBlock:false` 单位移黄块外右侧、`subjectGap` 主题词间距；不写用引擎默认值，模板已带显式值。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
 - **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，读包 `grade.flash`）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
 - **封面**：`drawCover` 产出首页完成帧原帧，规则见第 4 步「首页即封面」。
 - **角标**：栏目短名高亮块（`meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh`，缺省 `meta.titleZh`），不加英文重复。

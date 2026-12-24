@@ -122,6 +122,37 @@ test('drawCover 只产原帧不叠标题', () => {
   assert.ok(texts.some(x => x.id === 'bug'), '默认封面为原帧，含左上角标');
 });
 
+test('hook 大数字版式参数：默认不变、显式参数生效', () => {
+  const base = { kicker: '2026年前11个月，美国企业以AI为由宣布裁员',
+    value: 142393, unit: '%', subject: '个岗位' };
+  const render = params => {
+    const { engine, calls } = engineFor(
+      [{ id: 'S01', a: 0, b: 4, type: 'hook', source: '示例', params }], []);
+    engine.render(2);
+    return calls;
+  };
+  const implicit = render(base);
+  const explicit = render({ ...base, kickerGap: 85.84, blockPadX: 22,
+    blockPadRight: 26, unitGap: 22, unitInBlock: true, subjectGap: 56 });
+  assert.equal(hashCalls(explicit), hashCalls(implicit), '显式写默认值应与不写逐调用一致');
+
+  // 用户定版口径：说明行贴黄块（kickerGap 38）、黄块只包数字、
+  // 单位/主题词在黄块外紧贴（间距 18）
+  const tuned = render({ ...base, unit: '', kickerGap: 38, blockPadX: 22,
+    blockPadRight: 22, unitGap: 18, unitInBlock: false, subjectGap: 18 });
+  const kickerAt = tuned.find(c => c[0] === 'translate' && c[1] === 120 && c[2] > 400 && c[2] < 600);
+  assert.ok(Math.abs(kickerAt[2] - 500) < 1, `说明行基线应贴到黄块上方约 500，实际 ${kickerAt[2]}`);
+  const block = tuned.find(c => c[0] === 'fillRect' && c[1] === -22 && c[3] > 100 && c[4] > 200);
+  const subjectAt = tuned.filter(c => c[0] === 'translate' && c[2] === 742).at(-1);
+  assert.equal(subjectAt[1], 120 + block[3] + 18, '主题词应紧贴黄块外 18px');
+
+  const outsideUnit = render({ ...base, unit: '个岗位', subject: '',
+    blockPadRight: 22, unitGap: 18, unitInBlock: false });
+  const unitText = outsideUnit.find(c => c[0] === 'fillText' && c[1] === '个岗位');
+  const block2 = outsideUnit.find(c => c[0] === 'fillRect' && c[1] === -22 && c[3] > 100 && c[4] > 200);
+  assert.equal(unitText[2], -22 + block2[3] + 18, '块外单位应紧贴黄块外 18px');
+});
+
 test('转场固定集（集外抛错）', () => {
   assert.deepEqual([...TRANSITIONS],
     ['hardCut', 'flash', 'cardSlide', 'splitOpen', 'gridRise', 'punchIn', 'mask', 'bandWipe']);
