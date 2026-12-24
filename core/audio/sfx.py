@@ -46,12 +46,6 @@ def crash(v=1.0):
     return norm(out) * v
 
 
-def whoosh(d=.35, v=1.0):
-    n = noise(d); tt = t_(d); out = np.zeros_like(n)
-    for i in range(0, len(n), 480):   # swept bandpass
-        hi = min(len(n), i + 480)     # when the last block is shorter than 480 samples, take its actual length (so it doesn't crash when d isn't a multiple of 0.01 s)
-        f = 600 + 2600 * np.sin(np.pi * i / len(n)); seg = bp(n[max(0, i - 2000):hi], f * .7, f * 1.3)[-(hi - i):]; out[i:hi] = seg
-    return norm(out * np.sin(np.pi * tt / d) ** 2) * v
 
 
 def creak(v=1.0):

@@ -20,8 +20,8 @@
 # awk prints and reads decimals the way the locale says: under de_DE or fr_FR macOS awk writes 0,8318, and a comma splits an ffmpeg filter graph
 LC_ALL=C; export LC_ALL
 die() { echo "mux.sh: $*" >&2; exit 1; }
-V="$1"; A="$2"; O="$3"; FPS="${4:-24}"; GR="${5:-2}"
-[ -n "$V" ] && [ -n "$A" ] && [ -n "$O" ] || die "usage: sh core/render/mux.sh video.mp4 mix.wav out.mp4 [fps=24] [grain=2]"
+V="$1"; A="$2"; O="$3"; FPS="${4:-30}"; GR="${5:-2}"
+[ -n "$V" ] && [ -n "$A" ] && [ -n "$O" ] || die "usage: sh core/render/mux.sh video.mp4 mix.wav out.mp4 [fps=30] [grain=2]"
 [ -f "$V" ] || die "video not found: $V"
 [ -f "$A" ] || die "audio not found: $A"
 case "$FPS" in ''|*[!0-9.]*) die "fps must be a number, got '$FPS'";; esac

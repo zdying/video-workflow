@@ -80,7 +80,7 @@ BLACK_YAVG_MAX = 20.0
 BLACK_YMAX_MAX = 24.0
 # 闪烁判定：整幅平均亮度短时跳变后反向跳回（曝光振荡），两腿均在
 # 10–45（0–255）之间，反转间隔 ≤4 帧；持续变化（切镜/渐变/主体运动）
-# 不算，见 detect_flicker。设计白闪不透明度上限 0.30（lib FLASH_PARAMS），
+# 不算，见 detect_flicker。设计白闪不透明度上限读包 grade.flash.alphaMax，
 # 暗场整幅跳变约 ≤65，落在闪烁带之上、尖峰阈值之下，不误报。
 FLICKER_MIN_JUMP = 10.0
 FLICKER_MAX_JUMP = 45.0
@@ -92,6 +92,9 @@ FLICKER_MAX_RETURN_FRAMES = 4
 LUMA_SPIKE_MIN_JUMP = 75.0
 LUMA_SPIKE_RETURN_TOL = 25.0
 LUMA_SPIKE_MAX_RETURN_FRAMES = 4
+# 静默检测阈值（第 5 步文档出处）：低于此电平持续够久进 issues
+SILENCE_NOISE_DB = -45
+SILENCE_MIN_S = 0.6
 
 
 class StepError(Exception):
@@ -1744,7 +1747,7 @@ def cmd_check(proj, file=None, expect_dur=None):
     flicker = detect_flicker(frames, boundaries=boundaries,
                              allow=flicker_allow)
     luma_spikes = detect_luma_spikes(frames, allow=flicker_allow)
-    sil_log = ffmpeg_stderr(["-i", str(target), "-af", "silencedetect=noise=-45dB:d=0.6",
+    sil_log = ffmpeg_stderr(["-i", str(target), "-af", f"silencedetect=noise={SILENCE_NOISE_DB}dB:d={SILENCE_MIN_S}",
                              "-vn", "-f", "null", "-"])
     silences = [{"start": float(a), "end": float(b)} for a, b in
                 re.findall(r"silence_start: ([\d.]+).*?silence_end: ([\d.]+)", sil_log, re.S)]
@@ -1799,7 +1802,7 @@ def cmd_check(proj, file=None, expect_dur=None):
           f"（已声明黑场 {black_declared} 帧）",
           f"- 整幅闪烁: {flicker or '无'}",
           f"- 转场亮度尖峰（跳变≥{LUMA_SPIKE_MIN_JUMP:.0f} 后回落）: {luma_spikes or '无'}",
-          f"- 静默段（<-45dB, ≥0.6s）: {silences or '无'}",
+          f"- 静默段（<{SILENCE_NOISE_DB}dB, ≥{SILENCE_MIN_S}s）: {silences or '无'}",
           f"- 响度: {loud['integrated_lufs']} LUFS / LRA {loud['lra_lu']} LU / 真峰值 {loud['true_peak_dbtp']} dBTP（目标 -14±1 LUFS、≤-1 dBTP）",
           f"- 问题: {issues or '无（自动项通过；画面/字幕仍须人工看拼图）'}", ""]
     (out / "check-report.md").write_text("\n".join(md), encoding="utf-8")
@@ -2047,6 +2050,38 @@ def _range_pair(value, label, step):
     return [float(value[0]), float(value[1])]
 
 
+_PACK_LIMITS_CACHE = {}
+
+
+def pack_validation_limits(proj, step="segments"):
+    """校验阈值单一来源 lib/packs.mjs：按工程 meta.pack 读 validation.limits。"""
+    meta = {}
+    film_path = proj / "film.json"
+    if film_path.exists():
+        try:
+            meta = json.loads(film_path.read_text(encoding="utf-8")).get("meta") or {}
+        except (json.JSONDecodeError, AttributeError):
+            meta = {}
+    key = str(meta.get("pack") or "")
+    if key not in _PACK_LIMITS_CACHE:
+        script = (
+            "import {resolvePack} from './lib/packs.mjs';"
+            f"const meta={json.dumps(meta, ensure_ascii=False)};"
+            "const r=resolvePack(meta,{});"
+            "if(r.error){console.error(r.error);process.exit(1)}"
+            "console.log(JSON.stringify(r.pack.validation.limits))"
+        )
+        r = subprocess.run(["node", "--input-type=module", "-e", script],
+                           cwd=SKILL, capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            raise StepError(step, f"读校验阈值失败（lib/packs.mjs）：{r.stderr.strip()[-300:]}")
+        _PACK_LIMITS_CACHE[key] = json.loads(r.stdout.strip().splitlines()[-1])
+    return _PACK_LIMITS_CACHE[key]
+
+
+PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
+
+
 def load_segments_manifest(proj, manifest=None, step="segments", require_nonempty=False):
     """读并全量校验 segments.json；返回规范化清单。
 
@@ -2159,9 +2194,13 @@ def load_segments_manifest(proj, manifest=None, step="segments", require_nonempt
                 step,
                 f"{label}.crop 宽高比 {crop_aspect:.3f} 与目标 {target_aspect:.3f} 不符；"
                 "先定 16:9 裁切框，不许拉伸变形")
-        upscale_limit = raw.get("upscaleLimit", 1.5)
-        if not _is_number(upscale_limit) or not (1 <= upscale_limit <= 2.5):
-            raise StepError(step, f"{label}.upscaleLimit 须在 1–2.5，实际 {upscale_limit!r}")
+        is_photo = Path(source_rel).suffix.lower() in PHOTO_EXTS
+        # 照片 ≤源图 1:1（第 3 步）：按源类型执行，upscaleLimit 不得放宽照片
+        upscale_cap = 1.0 if is_photo else 2.5
+        upscale_limit = raw.get("upscaleLimit", 1.0 if is_photo else 1.5)
+        if not _is_number(upscale_limit) or not (1 <= upscale_limit <= upscale_cap):
+            kind = "照片上限 1:1" if is_photo else "须在 1–2.5"
+            raise StepError(step, f"{label}.upscaleLimit {kind}，实际 {upscale_limit!r}")
         upscale = max(size[0] / crop[0], size[1] / crop[1])
         if upscale > float(upscale_limit) + 1e-6:
             raise StepError(
@@ -2200,9 +2239,10 @@ def load_segments_manifest(proj, manifest=None, step="segments", require_nonempt
         normalized.append(seg)
         by_source.setdefault(source_rel, []).append(seg)
 
+    max_asset_uses = pack_validation_limits(proj, step)["maxAssetUses"]
     for source_rel, segs in by_source.items():
-        if len(segs) > 5:
-            raise StepError(step, f"同一素材源 {source_rel} 使用 {len(segs)} 处，超过上限 5 处")
+        if len(segs) > max_asset_uses:
+            raise StepError(step, f"同一素材源 {source_rel} 使用 {len(segs)} 处，超过上限 {max_asset_uses} 处")
         ordered = sorted(segs, key=lambda s: s["in"])
         for prev, cur in zip(ordered, ordered[1:]):
             if cur["in"] < prev["source_end"] - 1e-6:

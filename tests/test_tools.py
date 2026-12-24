@@ -903,6 +903,29 @@ class TestMaterialSegments(unittest.TestCase):
                     cn.load_segments_manifest(proj, require_nonempty=True)
                 self.assertIn(needle, str(cm.exception))
 
+    def test_segments_photo_upscale_capped_at_1x(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._project(td)
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                 "-i", "color=c=red:size=1280x720", "-frames:v", "1",
+                 str(proj / "raw/photo.jpg")],
+                check=True, timeout=TIMEOUT)
+            dur = cn.probe_media(proj / "raw/photo.jpg", "test")["duration"]
+            seg = {"id": "p01", "source": "raw/photo.jpg", "in": 0,
+                   "dur": min(0.03, dur), "crop": [1280, 720, 0, 0],
+                   "out": "frames/p01"}
+            # 默认即 1:1 上限：1280→1920 放大被拦
+            self._manifest(proj, [seg])
+            with self.assertRaises(cn.StepError) as cm:
+                cn.load_segments_manifest(proj, require_nonempty=True)
+            self.assertIn("超过上限 1.00×", str(cm.exception))
+            # 显式 upscaleLimit 也不能放宽照片
+            self._manifest(proj, [dict(seg, upscaleLimit=1.5)])
+            with self.assertRaises(cn.StepError) as cm:
+                cn.load_segments_manifest(proj, require_nonempty=True)
+            self.assertIn("照片上限 1:1", str(cm.exception))
+
     def test_contact_over_twenty_fails_before_reading_files(self):
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td)

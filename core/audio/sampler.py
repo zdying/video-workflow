@@ -179,9 +179,9 @@ REG = {
     'drum_kit':       dict(src=F + 'muldjord_kit', kind='hit', pp='sfz', fam='percussion', desc='pop drum kit MuldjordKit (CC BY 4.0)', lic='muldjord'),
 }
 ALIASES = {'strings': 'violins', 'cello': 'cellos', 'viola': 'violas', 'double_bass': 'contrabass', 'upright_bass_pizz': 'jazz_bass',
-           'french_horn': 'horn', 'glock': 'glockenspiel', 'vibes': 'vibraphone', 'chimes': 'tubular_bells', 'grand_piano': 'piano',
+           'french_horn': 'horn', 'vibes': 'vibraphone', 'grand_piano': 'piano',
            'acoustic_guitar': 'guitar_nylon', 'guzheng': 'dan_tranh', 'zither': 'dan_tranh', 'sax': 'tenor_sax', 'kick': 'bass_drum',
-           'cymbal': 'crash', 'tamtam': 'gong', 'celesta': 'glockenspiel'}
+           'cymbal': 'crash', 'tamtam': 'gong'}
 
 LIC = {
     'vsco2ce': ('VS Chamber Orchestra: Community Edition (Versilian Studios)', 'CC0 1.0', ''),
