@@ -46,10 +46,14 @@ input:focus, textarea:focus { border-color: var(--accent); }
 #tabs button { flex: 1; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--dim); }
 #tabs button[aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 #panel { flex: 1; overflow-y: auto; min-height: 0; }
-#save-row { padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+#save-row { display: flex; gap: 10px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border); }
-#save { width: 100%; min-height: 48px; border-radius: 12px; background: var(--accent);
-  color: #000; font-size: 16px; font-weight: 700; }
+#save, #render { flex: 1; min-width: 0; min-height: 48px; border-radius: 12px;
+  font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; padding: 0 8px; }
+#save { flex: 1.3; background: var(--accent); color: #000; }
+#render { border: 1px solid var(--accent); color: var(--accent); }
 
 .cap-list { list-style: none; margin: 0; padding: 0; }
 .cap-list li { border-bottom: 1px solid var(--border); }

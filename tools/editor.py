@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -470,12 +471,88 @@ def apply_save(proj, skill, payload):
     return doc
 
 
+# ---------------------------------------------------------------- 渲染全清
+
+def run_render(proj, skill, log_path):
+    """固定命令渲全清再检测：cn.py render → 最新成片 → cn.py check。
+    客户端不能传命令/路径。成功返回成片文件名，失败抛带摘要的 RuntimeError。"""
+    cn = [sys.executable, str(Path(skill) / "tools" / "cn.py")]
+    log_path = Path(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(f"\n[{datetime.datetime.now().astimezone().isoformat(timespec='seconds')}] "
+                  f"render {proj}\n")
+        log.flush()
+        r = subprocess.run([*cn, "render", str(proj)],
+                           stdout=log, stderr=subprocess.STDOUT, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"渲染失败（退出码 {r.returncode}），详见 .editor/render.log")
+        mp4s = sorted((Path(proj) / "out").glob("*.mp4"),
+                      key=lambda p: p.stat().st_mtime)
+        if not mp4s:
+            raise RuntimeError("渲染完成但 out/ 里没有成片 mp4，详见 .editor/render.log")
+        output = mp4s[-1]
+        log.write(f"[check] {output}\n")
+        log.flush()
+        r = subprocess.run([*cn, "check", str(proj), "--file", str(output)],
+                           stdout=log, stderr=subprocess.STDOUT, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"成片 {output.name} 已生成，但检测未通过，"
+                               "详见 .editor/render.log")
+    return output.name
+
+
+def _log_tail(log_path, lines=8):
+    try:
+        tail = Path(log_path).read_text(encoding="utf-8", errors="replace") \
+            .strip().splitlines()[-lines:]
+        return "\n".join(tail)[-800:]
+    except Exception:
+        return ""
+
+
 # ---------------------------------------------------------------- 本地服务
 
-def make_server(proj, skill, port):
+def make_server(proj, skill, port, render_runner=None):
     proj, skill = Path(proj).resolve(), Path(skill).resolve()
     roots = [("/editor/", skill / "editor"), ("/lib/", skill / "lib"),
              ("/project/", proj)]
+    runner = render_runner or run_render
+    render_lock = threading.Lock()
+    render_state = {"state": "idle", "startedAt": None, "finishedAt": None,
+                    "output": None, "error": None}
+
+    def render_snapshot():
+        with render_lock:
+            return dict(render_state)
+
+    def start_render():
+        with render_lock:
+            if render_state["state"] == "running":
+                return False
+            render_state.update(
+                state="running",
+                startedAt=datetime.datetime.now().astimezone()
+                .isoformat(timespec="seconds"),
+                finishedAt=None, output=None, error=None)
+
+        def work():
+            log_path = proj / ".editor" / "render.log"
+            try:
+                output = runner(proj, skill, log_path)
+                update = {"state": "done", "output": output, "error": None}
+            except Exception as e:
+                tail = _log_tail(log_path)
+                update = {"state": "error", "output": None,
+                          "error": f"{e}\n{tail}".strip() if tail else str(e)}
+            with render_lock:
+                render_state.update(
+                    **update,
+                    finishedAt=datetime.datetime.now().astimezone()
+                    .isoformat(timespec="seconds"))
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -505,6 +582,8 @@ def make_server(proj, skill, port):
                 path = "/editor/index.html"
             if path == "/api/health":
                 return self._send(200, {"ok": True, "project": proj.name})
+            if path == "/api/render":
+                return self._send(200, render_snapshot())
             for prefix, root in roots:
                 if path.startswith(prefix):
                     target = (root / path[len(prefix):]).resolve()
@@ -522,11 +601,17 @@ def make_server(proj, skill, port):
 
         def do_POST(self):
             path = unquote(urlparse(self.path).path)
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b""
+            if path == "/api/render":
+                if not start_render():
+                    return self._send(409, {"error": "正在渲染，等这一轮完成",
+                                            **render_snapshot()})
+                return self._send(202, render_snapshot())
             if path != "/api/save":
                 return self._send(404, {"error": f"没有这个路径: {path}"})
             try:
-                length = int(self.headers.get("Content-Length") or 0)
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = json.loads(raw or b"{}")
                 doc = apply_save(proj, skill, payload)
                 return self._send(200, {"ok": True, "changes": doc["changes"],
                                         "todo": doc["todo"]})

@@ -7,7 +7,9 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -154,6 +156,75 @@ class TestServer(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+class TestRender(unittest.TestCase):
+    def run_server(self, runner):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        proj = make_project(td.name)
+        editor.prepare_editor(proj, SKILL)
+        server = editor.make_server(proj, SKILL, 0, render_runner=runner)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return proj, server.server_address[1]
+
+    @staticmethod
+    def request(port, path, method="GET"):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def wait_state(self, port, want):
+        deadline = time.time() + 5
+        body = {}
+        while time.time() < deadline:
+            _, body = self.request(port, "/api/render")
+            if body.get("state") == want:
+                return body
+            time.sleep(0.05)
+        self.fail(f"渲染状态没到 {want}，最后是 {body}")
+
+    def test_render_done_and_single_flight(self):
+        def fake_runner(proj, skill, log_path):
+            Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(log_path).write_text("fake render ok\n", encoding="utf-8")
+            time.sleep(0.4)
+            return "film.mp4"
+
+        proj, port = self.run_server(fake_runner)
+        status, body = self.request(port, "/api/render")
+        self.assertEqual((status, body["state"]), (200, "idle"))
+        status, body = self.request(port, "/api/render", method="POST")
+        self.assertEqual((status, body["state"]), (202, "running"))
+        self.assertTrue(body["startedAt"])
+        status, body = self.request(port, "/api/render", method="POST")
+        self.assertEqual(status, 409)  # 单飞：渲染中再 POST 拒绝
+        self.assertEqual(body["state"], "running")
+        body = self.wait_state(port, "done")
+        self.assertEqual(body["output"], "film.mp4")
+        self.assertIsNone(body["error"])
+        self.assertTrue(body["finishedAt"])
+        self.assertTrue((proj / ".editor" / "render.log").exists())
+
+    def test_render_error_has_summary(self):
+        def failing_runner(proj, skill, log_path):
+            Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(log_path).write_text("line1\nboom: 素材缺失\n", encoding="utf-8")
+            raise RuntimeError("渲染失败（退出码 1），详见 .editor/render.log")
+
+        _, port = self.run_server(failing_runner)
+        status, _ = self.request(port, "/api/render", method="POST")
+        self.assertEqual(status, 202)
+        body = self.wait_state(port, "error")
+        self.assertIn("渲染失败（退出码 1）", body["error"])
+        self.assertIn("boom: 素材缺失", body["error"])  # 日志尾部摘要
+        self.assertIsNone(body["output"])
 
 
 if __name__ == "__main__":

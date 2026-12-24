@@ -432,11 +432,10 @@ function download(name, obj) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-async function confirmSave() {
+// 保存到服务端返回 true；冲突或只能下载文件（工程没写回磁盘）返回 false
+async function saveProject() {
   const { changes, todo } = buildChanges(saved, project);
-  if (!changes.length) { $('#modal').hidden = true; return; }
-  const btn = $('#modal-confirm');
-  btn.disabled = true; btn.textContent = '保存中…';
+  if (!changes.length) return true;
   try {
     const r = await fetch('/api/save', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -445,12 +444,10 @@ async function confirmSave() {
     const body = await r.json().catch(() => ({}));
     if (r.ok) {
       saved = clone(project);
-      $('#modal').hidden = true;
-      toast(`已保存 ${changes.length} 处改动，清单已生成（CHANGES.json）`);
       afterChange('saved');
-      return;
+      return true;
     }
-    if (r.status === 409) { toast(body.error || '工程已被改动，请刷新', 6000); return; }
+    if (r.status === 409) { toast(body.error || '工程已被改动，请刷新', 6000); return false; }
     throw new Error(body.error || `HTTP ${r.status}`);
   } catch {
     // 纯静态托管没有保存接口：下载变更清单 + film.json，交给 Agent 写回
@@ -467,11 +464,90 @@ async function confirmSave() {
       }),
     });
     saved = clone(project);
-    $('#modal').hidden = true;
     toast('没有保存接口，已下载 CHANGES.json 和 film.json，交给 Agent 写回', 6000);
     afterChange('saved');
+    return false;
+  }
+}
+async function confirmSave() {
+  const { changes } = buildChanges(saved, project);
+  if (!changes.length) { $('#modal').hidden = true; return; }
+  const btn = $('#modal-confirm');
+  btn.disabled = true; btn.textContent = '保存中…';
+  try {
+    if (await saveProject()) {
+      toast(`已保存 ${changes.length} 处改动，清单已生成（CHANGES.json）`);
+    }
+    $('#modal').hidden = true;
   } finally {
     btn.disabled = false; btn.textContent = '确认保存';
+  }
+}
+
+// ---------- 渲染全清 ----------
+let renderTimer = null;
+function showRenderState(s) {
+  const btn = $('#render');
+  clearTimeout(renderTimer);
+  if (s.state === 'running') {
+    btn.disabled = true;
+    btn.textContent = '渲染中…';
+    renderTimer = setTimeout(pollRender, 2000);
+  } else if (s.state === 'done') {
+    btn.disabled = false;
+    btn.textContent = `完成：${s.output || '成片已生成'}`;
+    btn.title = '再点一次重新渲染全清';
+  } else if (s.state === 'error') {
+    btn.disabled = false;
+    btn.textContent = '渲染失败，重试';
+    btn.title = s.error || '';
+  } else {
+    btn.disabled = false;
+    btn.textContent = '渲染全清';
+    btn.title = '';
+  }
+}
+async function pollRender() {
+  try {
+    const r = await fetch('/api/render');
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const s = await r.json();
+    const wasRunning = $('#render').disabled;
+    showRenderState(s);
+    if (wasRunning && s.state === 'done') toast(`全清完成：${s.output}（检测已通过）`, 6000);
+    if (wasRunning && s.state === 'error') {
+      toast(`渲染失败：${String(s.error || '').split('\n')[0]}`, 8000);
+    }
+  } catch {
+    $('#render').disabled = false;
+    $('#render').textContent = '渲染全清';
+  }
+}
+async function startRender() {
+  const ok = confirm('渲染全清前请确认：\n'
+    + '1. 低清已经审过；\n'
+    + '2. 改过字幕文字不会自动重配音，声音仍是旧混音，重配音走 CHANGES 清单让 Agent 做。\n\n'
+    + '开始渲染？');
+  if (!ok) return;
+  const btn = $('#render');
+  btn.disabled = true;
+  btn.textContent = '保存中…';
+  if (!await saveProject()) {  // 未保存改动先保存；没写回磁盘就不渲旧数据
+    btn.disabled = false;
+    btn.textContent = '渲染全清';
+    return;
+  }
+  btn.textContent = '渲染中…';
+  try {
+    const r = await fetch('/api/render', { method: 'POST' });
+    const body = await r.json().catch(() => ({}));
+    if (r.status === 409) toast('已经在渲染了，等这一轮完成');
+    else if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+    showRenderState({ state: 'running' });
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = '渲染全清';
+    toast(`没有渲染接口（${e.message}），让 Agent 跑 cn.py render`, 6000);
   }
 }
 function openSave() {
@@ -498,6 +574,7 @@ function bindEvents() {
   };
   $('#scrub').addEventListener('input', (e) => seek(Number(e.target.value)));
   $('#save').onclick = openSave;
+  $('#render').onclick = startRender;
   $('#modal-cancel').onclick = () => { $('#modal').hidden = true; };
   $('#modal-confirm').onclick = confirmSave;
   $('#tabs').addEventListener('click', (e) => {
@@ -668,6 +745,7 @@ async function init() {
   time = first ? (first.a + first.b) / 2 : 0;
   afterChange('load');
   seek(time);
+  pollRender();  // 刷新页面时接上正在跑的渲染状态
   if (data.timingEstimated) toast('字幕时刻为估算，先跑 cn.py validate 更准', 5000);
 }
 init().catch((e) => {

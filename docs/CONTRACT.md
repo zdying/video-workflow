@@ -64,6 +64,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 - 准备产物在 `<工程>/.editor/`：`proxy/` 代理帧（同目录结构同文件名，已有跳过）、`mix.mp3`（混音压缩）、`editor-data.json`（编辑器数据与保存基线）。纯静态托管（无保存接口）时编辑器保存改为下载 `CHANGES.json` + `film.json`，由 Agent 写回。
 - `editor-data.json`：`{version, projectName, meta, shots, captions（带 t0/t1，zh 不带竖线）, theme（无 theme 时复制当前包默认整份）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
 - 保存 `POST /api/save {project, changes}`：服务端以 `editor-data.json` 为基线重算字段级 diff（不信任客户端清单），写回 `film.json`（字幕保留 clause、去掉编译时码；封面裁切存 `meta.cover.ratios`）并在工程根生成 `CHANGES.json`，同时刷新基线。`film.json` 在编辑期间被改过（sourceHash 不符）返回 409，不覆盖。
+- 渲染全清按钮：确认低清已审、字幕改字不自动重配音后，有未保存改动先保存，再 `POST /api/render`（无参数，固定命令 `cn.py render` → `cn.py check --file <out 最新 mp4>`，日志 `.editor/render.log`，单飞、渲染中再 POST 返回 409）；`GET /api/render` 返回 `{state:idle|running|done|error, startedAt, finishedAt, output, error}`，前端每 2 秒轮询显示状态。
 - `CHANGES.json`：`{savedAt, project, changes:[{path, oldValue, newValue, description（大白话）, redo:[...]}], todo:[去重后的待重做事项]}`。Agent 保存后读它照单重做，不用用户口头同步。影响规则：
 
 | 改了什么 | 待重做 |
