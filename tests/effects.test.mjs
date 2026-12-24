@@ -185,7 +185,7 @@ test('每条效果三包可渲染且有文字/图形上屏（J03 色带转场不
       const shot = structuredClone(VALID_SHOTS[id]);
       const film = { version: 1, meta: {
         titleZh: '示例标题', titleEn: 'EXAMPLE', bugZh: '示例新闻', bugTopicZh: '示例',
-        bugEn: 'EXAMPLE', dur: 6, fps: 30, width: 1920, height: 1080, pack,
+        dur: 6, fps: 30, width: 1920, height: 1080, pack,
       }, shots: [shot], captions: [] };
       const { canvas, calls } = mockCanvas();
       const engine = createEngine(canvas, film, {
@@ -206,7 +206,7 @@ test('每条效果三包可渲染且有文字/图形上屏（J03 色带转场不
 
 test('type:effect 引用未知编号渲染抛错（不静默黑帧）', () => {
   const film = { version: 1, meta: {
-    titleZh: '示例', titleEn: 'EX', bugZh: '示例新闻', bugTopicZh: '示例', bugEn: 'EX',
+    titleZh: '示例', titleEn: 'EX', bugZh: '示例新闻', bugTopicZh: '示例',
     dur: 4, fps: 30, width: 1920, height: 1080,
   }, shots: [{ id: 's', a: 0, b: 4, type: 'effect', params: { effect: 'Z99' } }], captions: [] };
   const { canvas } = mockCanvas();
@@ -224,7 +224,7 @@ test('K09 cue 类型表与包白名单同口径', () => {
 test('K04 静默窗口须 music.silences 覆盖（validateFilm 主路径）', () => {
   const base = {
     version: 1,
-    meta: { titleZh: '示例', titleEn: 'EX', bugZh: '示例新闻', bugTopicZh: '示例', bugEn: 'EX', dur: 6, fps: 30, width: 1920, height: 1080 },
+    meta: { titleZh: '示例', titleEn: 'EX', bugZh: '示例新闻', bugTopicZh: '示例', dur: 6, fps: 30, width: 1920, height: 1080 },
     voice: { starts: {} },
     shots: [structuredClone(VALID_SHOTS.K04)],
     captions: [{ id: 'c1', textOnly: true, t0: 0.2, t1: 2.4, zh: '示例字幕', en: 'example' }],
@@ -240,7 +240,7 @@ test('K04 静默窗口须 music.silences 覆盖（validateFilm 主路径）', ()
 
 test('J03 色带擦除双镜合成可渲染', () => {
   const film = { version: 1, meta: {
-    titleZh: '示例', titleEn: 'EX', bugZh: '示例新闻', bugTopicZh: '示例', bugEn: 'EX',
+    titleZh: '示例', titleEn: 'EX', bugZh: '示例新闻', bugTopicZh: '示例',
     dur: 6, fps: 30, width: 1920, height: 1080,
   }, shots: [
     { id: 'a', a: 0, b: 2, type: 'photo', asset: 'a.jpg', credit: '示例' },

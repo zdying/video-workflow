@@ -41,7 +41,7 @@ const textsOf = calls => calls.filter(c => c[0] === 'fillText').map(c => String(
 function filmWith(shots, captions = [], meta = {}) {
   return { version: 1, meta: {
     titleZh: '示例', titleEn: 'EXAMPLE', bugZh: '示例新闻', bugTopicZh: '示例',
-    bugEn: 'EXAMPLE', dur: 40, fps: 30, width: 1920, height: 1080, ...meta,
+    dur: 40, fps: 30, width: 1920, height: 1080, ...meta,
   }, shots, captions };
 }
 function engineFor(shots, captions, opts = {}) {

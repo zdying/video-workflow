@@ -81,7 +81,7 @@ test('原生效果：所属包与继承变体包可用，异包报错；未登�
 function minimalFilm(meta = {}, shots = []) {
   return {
     version: 1,
-    meta: { titleZh: '示例', titleEn: 'EXAMPLE', bugZh: '示例', bugEn: 'EXAMPLE',
+    meta: { titleZh: '示例', titleEn: 'EXAMPLE', bugZh: '示例',
       dur: 6, fps: 30, width: 1920, height: 1080, ...meta },
     shots,
     captions: [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 1 },
@@ -136,7 +136,7 @@ function mockCanvas() {
 }
 function engineFilm(meta = {}) {
   return { version: 1, meta: { titleZh: '示例', titleEn: 'EXAMPLE', bugZh: '示例',
-    bugTopicZh: '示例', bugEn: 'EXAMPLE', dur: 4, fps: 30, width: 1920, height: 1080, ...meta },
+    bugTopicZh: '示例', dur: 4, fps: 30, width: 1920, height: 1080, ...meta },
     shots: [{ id: 's', a: 0, b: 4, type: 'ledger', params: { rows: [] } }], captions: [] };
 }
 

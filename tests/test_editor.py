@@ -24,7 +24,7 @@ def make_project(root):
     film = {
         "version": 1,
         "meta": {"titleZh": "测试片", "titleEn": "Test", "bugZh": "示例",
-                 "bugTopicZh": "测试片", "bugEn": "TEST", "dur": 6, "fps": 30,
+                 "bugTopicZh": "测试片", "dur": 6, "fps": 30,
                  "width": 1920, "height": 1080, "cover": {"at": 1.2}},
         "shots": [
             {"id": "S01", "a": 0, "b": 3, "type": "hook", "credit": "示意",

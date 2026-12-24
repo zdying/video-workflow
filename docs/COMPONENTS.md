@@ -31,7 +31,7 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **钩子**：字阶分明（kicker 小字 + 高亮块大数字 + 单位/主题词），整行等比适配不裁切。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
 - **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，`FLASH_PARAMS` 共用）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
 - **封面**：`drawCover` 产出封面帧，规则见第 4 步「首页即封面」；`meta.cover.overlayTitle=true` 仅供旧工程显式兼容叠加，默认关。
-- **角标**：栏目短名高亮块（`meta.bugChannel ?? meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh ?? meta.titleZh`），不加英文重复。
+- **角标**：栏目短名高亮块（`meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh`，缺省 `meta.titleZh`），不加英文。
 
 字幕参数由包 `caption.params` 供，数值见第 4 步「字幕参数」；阴影单层不叠绘，高亮字在高亮块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
 

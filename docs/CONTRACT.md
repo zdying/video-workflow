@@ -11,7 +11,7 @@
 
 工程目录至少含：
 
-- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh,bugEn,pack?,look?,dur,fps:30,width:1920,height:1080}, voice:{starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`
+- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,look?,dur,fps:30,width:1920,height:1080,cover?}, voice:{starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`
   - `theme`：主题配置整份副本（新建影片时从全局默认复制，含字幕参数全集与 dim/rule/margin 三色），渲染与校验只读副本、直接改副本；改全局默认改 `lib/packs.mjs`，只影响以后新建的片。无 theme 的旧工程回退当前包默认；theme 存在则须完整，缺字段/类型错/未知字段 validate 报错，不做合并补齐。
   - `meta.pack` 选风格包，非默认包须显式写；旧 `meta.look` 兼容映射。未知包/未知 look/pack 与 look 不一致报错。规范见 `docs/PACKS.md`。
   - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）。切点 a/b 在 0.5s 网格；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason` 且不超包限额。

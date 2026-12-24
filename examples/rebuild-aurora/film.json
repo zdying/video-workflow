@@ -353,7 +353,6 @@
   }
  ],
  "meta": {
-  "bugEn": "AURORA",
   "bugZh": "极光",
   "cover": {
    "at": 1.0
@@ -365,9 +364,7 @@
   "titleZh": "极光，是地球大气自己在发光",
   "width": 1920,
   "look": "aurora-night",
-  "bugChannel": "极光 AURORA",
   "bugTopicZh": "",
-  "bugTopicEn": "",
   "restoreExceptions": [
    {
     "rule": "cutGrid",

@@ -2,13 +2,12 @@
  "_comment": "字幕新闻工程数据（合法示范）：字幕只用 clause 锚点、无手写 t0/t1，时间由词级时码编译（cn.py validate 生成 film.compiled.json，main.js 只读编译产物）；120 BPM 半拍网格切点；动态实拍 9s/18s=50%（另 hook 背景实拍 2.5s），数据卡/文件不连续超限；每镜 credit/source 齐全。素材路径为占位，换真实授权素材并在 SOURCES.md 登记。",
  "version": 1,
  "meta": {
-  "_comment": "pack 选风格包：默认 caption-news（账本），不写即默认；aurora-night 变体包须显式选用。旧 look 字段兼容映射，新工程只写 pack。角标三段式：bugZh 频道名黄块 + bugTopicZh 主题中文 + bugEn 主题英文。",
+  "_comment": "pack 选风格包：默认 caption-news（账本），不写即默认；aurora-night 变体包须显式选用。旧 look 字段兼容映射，新工程只写 pack。角标两段式：bugZh 栏目名黄块 + bugTopicZh 标题短名中文，不加英文。",
   "titleZh": "示例标题",
   "titleEn": "Example Title",
   "pack": "caption-news",
   "bugZh": "示例新闻",
   "bugTopicZh": "示例标题",
-  "bugEn": "EXAMPLE TITLE",
   "cover": {
    "_comment": "cover.at 必填：首页数字滚动完成帧时刻，封面直接取该帧原帧、不叠标题；overlayTitle 仅旧工程显式兼容，默认关",
    "at": 1.2

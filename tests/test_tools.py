@@ -38,7 +38,7 @@ def valid_film():
     return {
         "version": 1,
         "meta": {"titleZh": "月球背面", "titleEn": "The Far Side of the Moon",
-                 "bugZh": "月球", "bugEn": "MOON", "dur": 12, "fps": 30,
+                 "bugZh": "月球", "dur": 12, "fps": 30,
                  "width": 1920, "height": 1080},
         "shots": [
             {"id": "s1", "a": 0, "b": 3, "type": "footage", "asset": "assets/moon",
