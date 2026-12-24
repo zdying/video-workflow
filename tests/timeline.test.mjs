@@ -471,6 +471,58 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   expectInvalid(noSeg, /未标源时间段/, '复用未标时间段');
 });
 
+test('相关性分级：C 级上限/同类计数/相关实拍口径/等级完整性', { skip }, () => {
+  const plan = { groups: [
+    { title: '证据', claim: '数字成立', visual: '文件与具体任务画面证明', grade: 'A', route: '混合', planClips: 2, planSeconds: 12 },
+    { title: '转场', claim: '进入下一段', visual: '城市全景只承接转场', grade: 'C', route: '实拍', planClips: 1, planSeconds: 3 },
+  ] };
+  // 合规：B 相关实拍 6/12=50%，C 氛围 2/12<20%，等级齐全
+  const ok = validFilm();
+  ok.meta.stage = 4; ok.visualPlan = plan;
+  ok.shots = [
+    { id: 's1', a: 0, b: 6, type: 'footage', grade: 'B', asset: 'assets/moon', credit: 'NASA · 公共领域' },
+    { id: 's2', a: 6, b: 8, type: 'footage', grade: 'C', sceneTag: '城市全景', asset: 'assets/city', credit: '示例 · CC BY 4.0' },
+    { id: 's3', a: 8, b: 10, type: 'photo', grade: 'A', asset: 'assets/luna3.jpg', credit: 'NASA · 公共领域', params: { zoom: [1.0, 1.08] } },
+    { id: 's4', a: 10, b: 12, type: 'ledger', grade: 'A', source: 'NASA · 1959' },
+  ];
+  const okr = lib.validateFilm(ok);
+  assert.equal(okr.ok, true, errText(okr));
+  assert.deepEqual(okr.stats.gradeDur, { A: 4, B: 6, C: 2, ungraded: 0 });
+  assert.equal(okr.stats.atmosphereSceneCounts['城市全景'], 1);
+  // C 级超 20% 报错（相关实拍 10/20=50% 不掩盖氛围超限）
+  const over = validFilm(); over.meta.dur = 20; over.meta.stage = 4; over.visualPlan = plan;
+  over.shots = [
+    { id: 's1', a: 0, b: 5, type: 'footage', grade: 'B', asset: 'assets/a', credit: 'NASA · 公共领域' },
+    { id: 's2', a: 5, b: 10, type: 'footage', grade: 'B', asset: 'assets/b', credit: 'NASA · 公共领域' },
+    { id: 's3', a: 10, b: 15, type: 'footage', grade: 'C', sceneTag: '办公室全景', asset: 'assets/c', credit: '示例 · CC BY 4.0' },
+    { id: 's4', a: 15, b: 20, type: 'ledger', grade: 'A', source: 'NASA' },
+  ];
+  expectInvalid(over, /C 级氛围画面占比 25%.*超过上限 20%/, 'C 级占比超限');
+  // 同类 C 级 >3 镜报错（总占比 4/30 未超，只查同类计数）
+  const sameScene = validFilm(); sameScene.meta.dur = 30; sameScene.meta.stage = 4; sameScene.visualPlan = plan;
+  sameScene.shots = [0, 5, 10].map((a, i) => ({ id: `b${i}`, a, b: a + 5, type: 'footage', grade: 'B', asset: `assets/b${i}`, credit: 'NASA · 公共领域' }))
+    .concat([15, 16, 17, 18].map((a, i) => ({ id: `c${i}`, a, b: a + 1, type: 'footage', grade: 'C', sceneTag: '城市全景', asset: `assets/c${i}`, credit: '示例 · CC BY 4.0' })))
+    .concat([
+      { id: 'a1', a: 19, b: 24.5, type: 'ledger', grade: 'A', source: 'NASA' },
+      { id: 'a2', a: 24.5, b: 30, type: 'ledger', grade: 'A', source: 'NASA' },
+    ]);
+  expectInvalid(sameScene, /C 级氛围同类「城市全景」4 镜.*上限 3 镜/, '同类氛围超限');
+  // C 级不计相关实拍：总实拍 50% 但相关只有 25% 仍报错
+  const padded = validFilm();
+  padded.shots[0].grade = 'B';
+  padded.shots[1].grade = 'C'; padded.shots[1].sceneTag = '通勤';
+  expectInvalid(padded, /相关动态实拍占比 25%/, 'C 级垫占比');
+  // 有 visualPlan 且 stage>=4：缺 grade / C 缺 sceneTag / 规划字段非法都报错
+  const missing = structuredClone(ok); delete missing.shots[2].grade;
+  expectInvalid(missing, /缺 grade/, '等级不齐全');
+  const noTag = structuredClone(ok); delete noTag.shots[1].sceneTag;
+  expectInvalid(noTag, /C 级氛围镜须写 sceneTag/, 'C 级缺标签');
+  const badPlan = structuredClone(ok); badPlan.visualPlan.groups[0].route = '随便找';
+  expectInvalid(badPlan, /visualPlan\.groups\[0\].*route/, '规划路线非法');
+  // 旧工程无 visualPlan/grade 不追溯（validFilm 本身即此形态）
+  assert.equal(lib.validateFilm(validFilm()).ok, true);
+});
+
 test('探针中等：空档/首末/单镜全类型/子镜 origin/切点网格/静态短停', { skip }, () => {
   const gap = validFilm(); gap.shots[1].a = 3.5; gap.shots[1].b = 6;
   expectInvalid(gap, /空档/, '镜头空档');

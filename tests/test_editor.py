@@ -41,6 +41,9 @@ def make_project(root):
             {"id": "C02", "clause": {"line": "L02", "startWord": 0, "endWord": 3},
              "zh": "河道{窄了一半}", "en": "Half as wide.", "t0": 3, "t1": 5.8},
         ],
+        "visualPlan": {"groups": [
+            {"title": "开场", "claim": "水量减少", "visual": "具体河段实拍",
+             "grade": "B", "route": "实拍", "planClips": 1, "planSeconds": 6}]},
         "script": {"titleZh": "测试片", "titleEn": "Test", "bugZh": "示例",
                    "bugTopicZh": "测试片",
                    "lines": [{"id": "L01", "zh": "第一行。", "en": "Line one."},
@@ -213,6 +216,8 @@ class TestEditorPack(unittest.TestCase):
             self.assertTrue(manifest["hasAudio"] and manifest["hasCustom"])
             # 空间装载后同样能改文稿选配音：包内带 script/voiceConfig/stage
             self.assertTrue(manifest["hasScript"])
+            self.assertTrue(manifest["hasVisualPlan"])
+            self.assertEqual(project["visualPlan"]["groups"][0]["grade"], "B")
             self.assertEqual(manifest["stage"], 1)
             self.assertEqual(project["script"]["lines"][0]["id"], "L01")
             self.assertEqual(project["voiceConfig"]["voice"], "bm_george")

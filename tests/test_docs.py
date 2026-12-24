@@ -48,6 +48,10 @@ CORE_OWNERS = {
     "24 帧": STEPS[2],
     "20 件": STEPS[2],
     "硬下限 50%": STEPS[3],
+    "C 级氛围 ≤20%": STEPS[2],
+    "同类氛围镜 ≤3": STEPS[2],
+    "计划用量 1.5 倍": STEPS[2],
+    "计划镜头数 +30%": STEPS[2],
     "12s": STEPS[3],
     "单镜头 ≤约 6s": STEPS[3],
     "静态短停 ≤3s": STEPS[3],
@@ -140,22 +144,28 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertIn("素材可行性预检", script)
         self.assertIn("不能只写“素材可能偏少”", script)
         self.assertIn("未经用户确认，不把高风险选题当作素材充足推进", script)
-        self.assertIn("不出详细视觉规划表", script)
-        self.assertIn("正式视觉规划表等文案确认后、第 3 步素材开工前再出", script)
-        self.assertIn("先出视觉规划表，再对表备池", footage)
-        self.assertIn("任一缺口不等第 4 步", footage)
-        self.assertIn("照片慢推、示意图和数据卡不计动态实拍", footage)
-        self.assertIn("规划段落有缺口或秒数差额未补足、或未经用户确认接受处理方案，本步不算完成", footage)
-        self.assertIn("不追求每镜 100% 吻合", footage)
-        self.assertIn("确切不足就扩搜通用，不停工", footage)
+        self.assertIn("不出详细素材规划表", script)
+        self.assertIn("正式素材规划等文案确认后、第 3 步下载前再出并交用户审", script)
+        self.assertIn("先审素材规划，再按预算下载", footage)
+        self.assertIn("用户确认后才批量下载", footage)
+        self.assertIn("不许先下通用画面垫池子", footage)
+        self.assertIn("删除测试", footage)
+        self.assertIn("先按主题列机制/任务视觉词表再搜", footage)
         self.assertIn("不冒充具体事件", footage)
-        self.assertIn("数据卡、示意、地图、文件按叙事选用", footage)
-        # 视觉规划五条标准与占比口径
-        for token in ["每拍画面证明配音", "讲哪年用哪年的图", "65–70%",
-                      "场景全局分布", "示意不连排", "每段有着落"]:
+        self.assertNotIn("扩搜通用", footage)
+        self.assertNotIn("对表备池", footage)
+        # 相关性分级与占比口径：规划数值只在第 3 步，硬下限只在第 4 步
+        for token in ["A 证据", "B 机制与具体任务", "C 氛围", "65–70%",
+                      "C 级氛围 ≤20%", "同类氛围镜 ≤3",
+                      "计划用量 1.5 倍", "计划镜头数 +30%",
+                      "film.visualPlan.groups", "约 6–8 组"]:
             self.assertIn(token, footage)
         storyboard = STEPS[3].read_text(encoding="utf-8")
         self.assertIn("硬下限 50%", storyboard)
+        self.assertIn("A/B/C 时长与占比", storyboard)
+        self.assertIn("逐镜过删除测试", storyboard)
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertIn("审规划后下载", skill)
         self.assertIn("中文 900、英文 500", storyboard)
         # 矛盾防回潮：定位、权利、文件版式、角标、包枚举、高亮块
         skill = SKILL.read_text(encoding="utf-8")

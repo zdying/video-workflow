@@ -275,6 +275,8 @@ def build_editor_data(proj, skill):
         "projectName": proj.name,
         "stage": meta.get("stage"),
         "script": script,
+        "visualPlan": copy.deepcopy(film.get("visualPlan"))
+                      if isinstance(film.get("visualPlan"), dict) else None,
         "voiceConfig": voice_cfg,
         "voiceDefaults": default_voice_config(),
         "voicePauseBounds": [PAUSE_MIN_S, PAUSE_MAX_S],
@@ -331,8 +333,9 @@ def cmd_editor_pack(proj, skill):
     代理帧/混音/editor 数据复用 prepare_editor 同一套逻辑，不另写一份。
     包内布局（空间装载契约）：
       project.json   与 editor-data.json 同形：{version, projectName, stage,
-                     script（文稿源，可为 null）, voiceConfig（音色/语速/语言/停顿区间，
-                     可为 null）, meta, shots, captions（带 t0/t1）, theme,
+                     script（文稿源，可为 null）, visualPlan（素材规划组，可为 null）,
+                     voiceConfig（音色/语速/语言/停顿区间，可为 null）, meta,
+                     shots（grade/sceneTag 随镜带出）, captions（带 t0/t1）, theme,
                      cover, thumbs, hasAudio, timingEstimated, sourceHash}
       proxy/<相对路径> 480px 代理帧，路径与 shots 引用一致（引擎按 pattern 取）
       mix.mp3        混音（有 out/mix.wav 才有；manifest.hasAudio 标明）
@@ -397,6 +400,7 @@ def cmd_editor_pack(proj, skill):
         "hasAudio": has_audio,
         "hasCustom": has_custom,
         "hasScript": data.get("script") is not None,
+        "hasVisualPlan": data.get("visualPlan") is not None,
         "stage": data.get("stage"),
         "voiceConfig": data.get("voiceConfig"),
         "proxyCount": len(proxy_rels),
@@ -539,6 +543,8 @@ def redo_for(change):
             return ["只重渲字幕（仅标点/高亮变化）"]
         return [f"重配音第 {int(m.group(1)) + 1} 句", "时码重编译（cn.py validate）",
                 "重渲受影响段并重混音"]
+    if path.startswith("visualPlan"):
+        return ["按新视觉规划重新确认素材规划与下载预算（确认后再下载/换素材）"]
     if path.startswith("theme."):
         return ["只重渲受影响段（主题参数变化）"]
     if path.startswith("cover."):
@@ -562,7 +568,7 @@ def redo_for(change):
 def build_changes(baseline, edited):
     keys = ["meta", "shots", "captions", "theme", "cover"]
     # script/voiceConfig 只在客户端送了才比（旧客户端不送不算删除）
-    for k in ("script", "voiceConfig"):
+    for k in ("script", "visualPlan", "voiceConfig"):
         if k in edited:
             keys.append(k)
     old = {k: baseline.get(k) for k in keys}
@@ -724,6 +730,8 @@ def apply_save(proj, skill, payload):
         for k in ("titleZh", "titleEn", "bugZh", "bugTopicZh"):
             if isinstance(edited["script"].get(k), str) and edited["script"][k].strip():
                 film["meta"][k] = edited["script"][k]
+    if isinstance(edited.get("visualPlan"), dict):
+        film["visualPlan"] = copy.deepcopy(edited["visualPlan"])
     if isinstance(edited.get("voiceConfig"), dict):
         voice = film.get("voice") if isinstance(film.get("voice"), dict) else {}
         voice["config"] = copy.deepcopy(edited["voiceConfig"])

@@ -58,6 +58,14 @@
    "margin": "rgba(255,74,61,.38)"
   }
  },
+ "visualPlan": {
+  "_comment": "第 3 步素材规划（按段落节拍组，不逐句）：规划表交用户确认后才批量下载。grade 相关性 A 证据文件数据/B 机制与具体任务/C 氛围通用场景；route 来源路线；planClips/planSeconds 为本组计划下载支数与秒数。分镜每镜 grade 与本表口径一致，C 级另写 sceneTag。",
+  "groups": [
+   {"title": "开场与河道", "claim": "这条河水量明显减少、河道变窄", "visual": "首页大数字落点后切具体河段实拍，数字与河道现状互相印证", "grade": "B", "route": "混合", "planClips": 2, "planSeconds": 12},
+   {"title": "水量账本", "claim": "入海水量由上游来水、沿途取水与蒸发共同决定", "visual": "数据账本逐项入账，机制与数字同屏", "grade": "A", "route": "自绘示意", "planClips": 0, "planSeconds": 0},
+   {"title": "路线与底线", "claim": "水沿途被截走，报告给出生态流量底线", "visual": "具体路线实拍承接过程，报告文件页承接底线证据，结论镜收束", "grade": "A", "route": "混合", "planClips": 2, "planSeconds": 12}
+  ]
+ },
  "shots": [
   {
    "_comment": "hook：最大数字第4帧落地；背景为真实实拍帧序列；hook 英文行与首条字幕同屏重叠，模板不写 params.en，英文只由字幕 C01 承担。",
@@ -65,6 +73,7 @@
    "a": 0,
    "b": 3,
    "type": "hook",
+   "grade": "B",
    "asset": "frames/hook/f_001.jpg",
    "credit": "示意图",
    "source": "示例数据 · 2026",
@@ -89,6 +98,7 @@
    "a": 3,
    "b": 6,
    "type": "footage",
+   "grade": "B",
    "asset": "frames/river/f",
    "credit": "示意图",
    "source": "示例地点 · 2026",
@@ -111,6 +121,7 @@
    "a": 6,
    "b": 8.5,
    "type": "ledger",
+   "grade": "A",
    "credit": "数据 示例报告 · 公开数据",
    "source": "示例报告 · 2026 · 第 3 页",
    "params": {
@@ -147,6 +158,7 @@
    "a": 8.5,
    "b": 12,
    "type": "footage",
+   "grade": "B",
    "asset": "frames/route/f",
    "credit": "示意图",
    "source": "示例路线 · 2026",
@@ -169,6 +181,7 @@
    "a": 12,
    "b": 14,
    "type": "document",
+   "grade": "A",
    "asset": "assets/document.png",
    "credit": "文件 示例报告 · 公开数据",
    "source": "示例报告 · 第 5 页",
@@ -195,6 +208,7 @@
    "a": 14,
    "b": 16.5,
    "type": "footage",
+   "grade": "B",
    "asset": "frames/verdict/f",
    "credit": "示意图",
    "source": "示例地点 · 2026",
@@ -212,6 +226,7 @@
    "a": 16.5,
    "b": 18,
    "type": "end",
+   "grade": "B",
    "credit": "数据与素材见片尾来源行",
    "source": "示例报告 · 2026",
    "params": {
