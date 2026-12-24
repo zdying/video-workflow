@@ -843,8 +843,8 @@ class TestMaterialSegments(unittest.TestCase):
                 ([dict(base, forbidden=[[2.5, 4]])], "禁用段"),
                 ([dict(base, crop=[1024, 576, 0, 0])], "放大"),
                 ([base, dict(base, id="s02", **{"in": 2}, out="frames/s02")], "时间重叠"),
-                ([dict(base, id=f"s{i:02d}", **{"in": i * 1.2}, dur=1,
-                       out=f"frames/s{i:02d}") for i in range(3)], "超过上限 2"),
+                ([dict(base, id=f"s{i:02d}", **{"in": i * 0.9}, dur=0.8,
+                       out=f"frames/s{i:02d}") for i in range(6)], "超过上限 5"),
             ]
             for segments, needle in cases:
                 self._manifest(proj, segments)

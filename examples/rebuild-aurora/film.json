@@ -4,7 +4,7 @@
   {
    "en": "Not as light,",
    "id": "C01",
-   "zh": "它出发时|{不是光}",
+   "zh": "它出发时，{不是光}",
    "clause": {
     "line": "P1",
     "startWord": 11,
@@ -14,7 +14,7 @@
   {
    "en": "but as a wind of charged particles streaming from the Sun:",
    "id": "C02",
-   "zh": "而是一股|{带电粒子流}",
+   "zh": "而是一股，{带电粒子流}",
    "clause": {
     "line": "P1",
     "startWord": 14,
@@ -24,7 +24,7 @@
   {
    "en": "the solar wind.",
    "id": "C03",
-   "zh": "这就是|{太阳风}",
+   "zh": "这就是，{太阳风}",
    "clause": {
     "line": "P1",
     "startWord": 25,
@@ -34,7 +34,7 @@
   {
    "en": "It races through space at hundreds of kilometers every second,",
    "id": "C04",
-   "zh": "每秒|{数百公里}",
+   "zh": "每秒，{数百公里}",
    "clause": {
     "line": "P1",
     "startWord": 28,
@@ -44,7 +44,7 @@
   {
    "en": "and after a few days, it reaches Earth.",
    "id": "C05",
-   "zh": "几天之后|{抵达地球}",
+   "zh": "几天之后，{抵达地球}",
    "clause": {
     "line": "P1",
     "startWord": 38,
@@ -54,7 +54,7 @@
   {
    "en": "Earth is not defenseless.",
    "id": "C06",
-   "zh": "地球并非|{毫无防备}",
+   "zh": "地球并非，{毫无防备}",
    "clause": {
     "line": "P2",
     "startWord": 0,
@@ -64,7 +64,7 @@
   {
    "en": "Its magnetic field forms a vast shield,",
    "id": "C07",
-   "zh": "磁场形成|{巨大护盾}",
+   "zh": "磁场形成，{巨大护盾}",
    "clause": {
     "line": "P2",
     "startWord": 4,
@@ -74,7 +74,7 @@
   {
    "en": "the magnetosphere, that turns most of the solar wind aside.",
    "id": "C08",
-   "zh": "磁层把太阳风|{挡向两侧}",
+   "zh": "磁层把太阳风，{挡向两侧}",
    "clause": {
     "line": "P2",
     "startWord": 11,
@@ -84,7 +84,7 @@
   {
    "en": "But the shield does not simply block the storm.",
    "id": "C09",
-   "zh": "护盾不只是|{阻挡}风暴",
+   "zh": "护盾不只是，{阻挡}风暴",
    "clause": {
     "line": "P2",
     "startWord": 21,
@@ -94,7 +94,7 @@
   {
    "en": "It also collects its energy.",
    "id": "C10",
-   "zh": "它还会|{收集能量}",
+   "zh": "它还会，{收集能量}",
    "clause": {
     "line": "P2",
     "startWord": 30,
@@ -104,7 +104,7 @@
   {
    "en": "And the magnetic field carried by the wind links with Earth's own in a process called magnetic reconnection,",
    "id": "C11",
-   "zh": "太阳风磁场与地球磁场|{相连}",
+   "zh": "太阳风磁场与地球磁场，{相连}",
    "clause": {
     "line": "P2",
     "startWord": 35,
@@ -114,7 +114,7 @@
   {
    "en": "energy pours into the magnetosphere and is stored in its long tail,",
    "id": "C12",
-   "zh": "能量注入磁层|{储存在磁尾}",
+   "zh": "能量注入磁层，{储存在磁尾}",
    "clause": {
     "line": "P2",
     "startWord": 53,
@@ -124,7 +124,7 @@
   {
    "en": "stretched away from the Sun.",
    "id": "C13",
-   "zh": "磁尾被拉向|{背阳一侧}",
+   "zh": "磁尾被拉向，{背阳一侧}",
    "clause": {
     "line": "P2",
     "startWord": 65,
@@ -134,7 +134,7 @@
   {
    "en": "Then, often in sudden bursts, that energy is released.",
    "id": "C14",
-   "zh": "然后能量|{突然释放}",
+   "zh": "然后能量，{突然释放}",
    "clause": {
     "line": "P2",
     "startWord": 70,
@@ -144,7 +144,7 @@
   {
    "en": "Electrons are accelerated along magnetic field lines,",
    "id": "C15",
-   "zh": "电子沿磁力线|{被加速}",
+   "zh": "电子沿磁力线，{被加速}",
    "clause": {
     "line": "P2",
     "startWord": 79,
@@ -154,7 +154,7 @@
   {
    "en": "spiraling down toward the regions around the magnetic poles.",
    "id": "C16",
-   "zh": "螺旋沉降|{极地}周围",
+   "zh": "螺旋沉降，{极地}周围",
    "clause": {
     "line": "P2",
     "startWord": 86,
@@ -164,7 +164,7 @@
   {
    "en": "That is why auroras favor the poles.",
    "id": "C17",
-   "zh": "这就是极光|偏爱{极地}的原因",
+   "zh": "这就是极光，偏爱{极地}的原因",
    "clause": {
     "line": "P3",
     "startWord": 0,
@@ -174,7 +174,7 @@
   {
    "en": "The field lines converge there, guiding particles into the upper atmosphere in rings called auroral ovals.",
    "id": "C18",
-   "zh": "磁力线汇聚|形成{极光卵}",
+   "zh": "磁力线汇聚，形成{极光卵}",
    "clause": {
     "line": "P3",
     "startWord": 7,
@@ -184,7 +184,7 @@
   {
    "en": "About 100 to 200 kilometers overhead,",
    "id": "C19",
-   "zh": "{100–200 公里}|高空",
+   "zh": "{100–200 公里}，高空",
    "clause": {
     "line": "P3B",
     "startWord": 0,
@@ -194,7 +194,7 @@
   {
    "en": "those electrons strike oxygen and nitrogen.",
    "id": "C20",
-   "zh": "电子撞击|{氧和氮}",
+   "zh": "电子撞击，{氧和氮}",
    "clause": {
     "line": "P3B",
     "startWord": 6,
@@ -204,7 +204,7 @@
   {
    "en": "The collisions excite the gases,",
    "id": "C21",
-   "zh": "碰撞使气体|{被激发}",
+   "zh": "碰撞使气体，{被激发}",
    "clause": {
     "line": "P3B",
     "startWord": 12,
@@ -214,7 +214,7 @@
   {
    "en": "and as they settle back down they release the extra energy as light.",
    "id": "C22",
-   "zh": "回落时|释放能量{发光}",
+   "zh": "回落时，释放能量{发光}",
    "clause": {
     "line": "P3B",
     "startWord": 17,
@@ -224,7 +224,7 @@
   {
    "en": "The colours follow from that.",
    "id": "C23",
-   "zh": "{颜色}|由此而来",
+   "zh": "{颜色}，由此而来",
    "clause": {
     "line": "P4",
     "startWord": 0,
@@ -234,7 +234,7 @@
   {
    "en": "At those heights, oxygen gives the familiar green.",
    "id": "C24",
-   "zh": "这个高度氧|发出{绿色}",
+   "zh": "这个高度氧，发出{绿色}",
    "clause": {
     "line": "P4",
     "startWord": 5,
@@ -244,7 +244,7 @@
   {
    "en": "Higher still, above roughly 200 kilometres, oxygen can glow red.",
    "id": "C25",
-   "zh": "更高处氧|发出{红色}",
+   "zh": "更高处氧，发出{红色}",
    "clause": {
     "line": "P4",
     "startWord": 13,
@@ -254,7 +254,7 @@
   {
    "en": "Nitrogen adds blue,",
    "id": "C26",
-   "zh": "氮|带来{蓝色}",
+   "zh": "氮，带来{蓝色}",
    "clause": {
     "line": "P4",
     "startWord": 23,
@@ -264,7 +264,7 @@
   {
    "en": "and along the lower edge, sometimes a pink fringe.",
    "id": "C27",
-   "zh": "下缘有时|{粉红}镶边",
+   "zh": "下缘有时，{粉红}镶边",
    "clause": {
     "line": "P4",
     "startWord": 26,
@@ -274,7 +274,7 @@
   {
    "en": "Because the particles follow magnetic field lines,",
    "id": "C28",
-   "zh": "粒子沿{磁力线}|运动",
+   "zh": "粒子沿{磁力线}，运动",
    "clause": {
     "line": "P4",
     "startWord": 35,
@@ -284,7 +284,7 @@
   {
    "en": "the glow hangs in curtains and arcs that ripple as the field above them changes.",
    "id": "C29",
-   "zh": "{光幕}垂落|随磁场波动",
+   "zh": "{光幕}垂落，随磁场波动",
    "clause": {
     "line": "P4",
     "startWord": 42,
@@ -294,7 +294,7 @@
   {
    "en": "When a powerful eruption from the Sun drives a geomagnetic storm,",
    "id": "C30",
-   "zh": "太阳爆发引发|{地磁暴}",
+   "zh": "太阳爆发引发，{地磁暴}",
    "clause": {
     "line": "P4",
     "startWord": 57,
@@ -304,7 +304,7 @@
   {
    "en": "the oval expands, carrying the lights far from the poles,",
    "id": "C31",
-   "zh": "极光卵|{扩张}",
+   "zh": "极光卵，{扩张}",
    "clause": {
     "line": "P4",
     "startWord": 68,
@@ -314,7 +314,7 @@
   {
    "en": "sometimes into skies that almost never see them.",
    "id": "C32",
-   "zh": "{低纬}天空|也能看见",
+   "zh": "{低纬}天空，也能看见",
    "clause": {
     "line": "P4",
     "startWord": 78,
@@ -324,7 +324,7 @@
   {
    "en": "So an aurora is not the Sun shining on the night.",
    "id": "C33",
-   "zh": "极光{不是太阳}|照亮夜空",
+   "zh": "极光{不是太阳}，照亮夜空",
    "clause": {
     "line": "P5",
     "startWord": 0,
@@ -334,7 +334,7 @@
   {
    "en": "It is Earth's own air, glowing from within,",
    "id": "C34",
-   "zh": "是地球大气|{自己在发光}",
+   "zh": "是地球大气，{自己在发光}",
    "clause": {
     "line": "P5",
     "startWord": 11,
@@ -344,7 +344,7 @@
   {
    "en": "lit by energy that crossed 150 million kilometers to get here.",
    "id": "C35",
-   "zh": "能量跨越|{1.5 亿公里}抵达",
+   "zh": "能量跨越，{1.5 亿公里}抵达",
    "clause": {
     "line": "P5",
     "startWord": 19,

@@ -33,7 +33,7 @@ def make_project(root):
         ],
         "captions": [
             {"id": "C01", "clause": {"line": "L01", "startWord": 0, "endWord": 3},
-             "zh": "这条河|少了{三成水}", "en": "Lost 30%.", "t0": 0, "t1": 2.9},
+             "zh": "这条河，少了{三成水}", "en": "Lost 30%.", "t0": 0, "t1": 2.9},
             {"id": "C02", "clause": {"line": "L02", "startWord": 0, "endWord": 3},
              "zh": "河道{窄了一半}", "en": "Half as wide.", "t0": 3, "t1": 5.8},
         ],
@@ -79,7 +79,7 @@ class TestSaveRoundTrip(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             proj = make_project(td)
             data = editor.prepare_editor(proj, SKILL)
-            self.assertEqual(data["captions"][0]["zh"], "这条河少了{三成水}")  # 竖线去掉
+            self.assertEqual(data["captions"][0]["zh"], "这条河，少了{三成水}")
             self.assertEqual(data["captions"][0]["t0"], 0)
             self.assertIn("enSize", data["theme"]["caption"])  # 无 theme 复制默认
             self.assertFalse(data["hasAudio"])
