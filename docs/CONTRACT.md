@@ -11,9 +11,11 @@
 
 工程目录至少含：
 
-- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,dur,fps,width,height,cover?}, voice:{starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`（画幅与帧率数值见第 5 步「导出规格」）
+- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,stage?,dur,fps,width,height,cover?}, script?:{titleZh,titleEn,bugZh,bugTopicZh,lines:[{id,zh,en}]}, voice:{config?:{voice,speed,lang},starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`（画幅与帧率数值见第 5 步「导出规格」）
   - `theme`：主题配置整份副本。全局默认只在 `lib/packs.mjs`（包 `caption.params` + `THEME_COLORS`），模板不存副本；`cn.py new` 建片时整份复制进 `film.json`，渲染与校验只读片内副本、直接改副本；改全局默认改 packs，只影响以后新建的片。theme 必填且须完整：缺 theme、缺字段、类型错、未知字段 validate 均报错并说明补法（从 packs 默认整份复制），不做回退与合并补齐。
   - `meta.pack` 选风格包，非默认包须显式写；未知包报错。规范见 `docs/PACKS.md`。
+  - `script` 文稿源数据（第 1 步起，编辑器文稿页可改/粘贴导入）：标题、角标栏目 `bugZh`、标题短名 `bugTopicZh`、逐行 `lines[{id,zh,en}]` 是源；字幕条 `captions` 由文稿行派生（`clause.line`=行 id），配音行 `audio/lines.json` 由文稿行派生（英文配音取 `en`、中文取 `zh`）。`meta.titleZh/titleEn/bugZh/bugTopicZh` 与 script 同步，编辑器保存时以 script 写回 meta。无 `script` 的旧工程照常校验渲染，编辑器只显示原有页签、不报错。
+  - `voice.config` 配音选择 `{voice,speed,lang}`（编辑器配音页，生成配音时同步进 `audio/lines.json` 每行）；`meta.stage` 当前步号，决定编辑器页签解锁：有 script 即文稿/配音页可用，`stage>=4` 字幕/主题/封面/镜头页解锁，`stage<4` 后四页置灰标「第 4 步分镜起可用」；无 stage 的旧工程原有页签全可用。推进步骤时 Agent 更新 stage。
   - shot: `{id,a,b,type,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）。切点 a/b 在半拍网格（数值见第 4 步「剪辑与节奏」）；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason` 且不超限额（见第 4 步）。
   - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差超容差时 validate 报错，容差见包 `validation.limits`，不回写覆盖）。zh 按标点分语块、`{关键词}` 标高亮，语块数与高亮口径见第 1 步。纯文字拍写 `textOnly:true`（停留口径见第 4 步，时码由编译/校验处理，见 timeline 实现）。
   - music: `{bpm, renderer:'original-synth'（默认）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}]}`（数值与禁令见 `steps/04-定调与分镜.md`「声音设计」）；foley/events 类型走白名单，禁令内类型硬报错。
@@ -51,7 +53,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 工具 CLI（tools/cn.py）
 
-子命令：`new`、`validate`、`fonts`、`voice`、`contact`、`scan`、`segments`、`storyboard`、`render`（`--low` 低清全片）、`cover`、`srt`、`check`、`flicker`、`editor`；没有一键全流程命令，五步与关口逐步走。参数与口径见各步骤文档，`--help` 为准。
+子命令：`new`、`validate`、`fonts`、`voice`、`contact`、`scan`、`segments`、`storyboard`、`render`（`--low` 低清全片）、`cover`、`srt`、`check`、`flicker`、`editor`、`editor-pack`；没有一键全流程命令，五步与关口逐步走。参数与口径见各步骤文档，`--help` 为准。
 - 产物不覆盖已有成片：带版本后缀；失败非零退出并说明哪一步。
 - 自检报告写 `<project>/out/check-report.json` 与 `.md`（含 frames_checked/black_frames/black_declared_count/flicker/luma_spikes 字段）；闪烁预检报告 `out/flicker-report.json`。
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
@@ -59,16 +61,21 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 
 ## 编辑器（固定启动，与 Agent 无关）
 
-启动时点固定：第 4 步交分镜、第 5 步低清与全清交付时启动或保持，地址随交付物交用户（用户明确不用时跳过）。`cn.py editor <工程目录> [--port N]`（默认 8765）：准备数据后启动本地服务，打印 URL。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走低清代理帧；改字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
+交付时点固定：第 1 步文案交审（文稿/配音页，用户可改文稿、粘贴导入自备文稿、选音色语速）、第 4 步交分镜、第 5 步低清与全清交付时，编辑器与交付物同消息发，漏发算未交付（用户明确不用时跳过）。页签按阶段解锁（见上 `meta.stage` 口径）。两条渠道等价、共用同一份工程数据与 `CHANGES.json` 格式：默认路径是本地运行，`cn.py editor <工程目录> [--port N]`（默认 8765）启动本地服务交地址，保存写回 `film.json` 并生成变更清单，任何 Agent 本地跑技能都完整支持、不依赖 Muse。仅在 Muse 环境（手机/云端，本机地址够不着）时，用可选的 `cn.py editor-pack <工程目录>` 打包、把当前工程装进「字幕新闻编辑器」空间发卡片；`editor-pack` 不进核心流程、不是本地使用的前置。禁止发 `127.0.0.1` 本机地址给手机。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走低清代理帧；改文稿（标题/角标/逐行中英文/整篇粘贴导入拆行）、配音选择（音色清单/语速/语言，本地版可生成一句试听）、字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
 
-- 准备产物在 `<工程>/.editor/`：`proxy/` 代理帧（同目录结构同文件名，已有跳过）、`mix.mp3`（混音压缩）、`editor-data.json`（编辑器数据与保存基线）。纯静态托管（无保存接口）时编辑器保存改为下载 `CHANGES.json` + `film.json`，由 Agent 写回。
-- `editor-data.json`：`{version, projectName, meta, shots, captions（带 t0/t1，zh 不带竖线）, theme（工程 `film.json` 的整份副本，缺 theme 报错）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
-- 保存 `POST /api/save {project, changes}`：服务端以 `editor-data.json` 为基线重算字段级 diff（不信任客户端清单），写回前先跑字幕/主题校验（`lib/timeline.mjs` `validateCaptionsAndTheme`，与正式 validate 同一份规则），不合格返回明确错误且不写文件；合格才写回 `film.json`（字幕保留 clause、去掉编译时码；封面裁切存 `meta.cover.ratios`）并在工程根生成 `CHANGES.json`，同时刷新基线。`film.json` 在编辑期间被改过（sourceHash 不符）返回 409，不覆盖。
+- 准备产物在 `<工程>/.editor/`：`proxy/` 代理帧（同目录结构同文件名，已有跳过）、`mix.mp3`（混音压缩）、`editor-data.json`（编辑器数据与保存基线）。可选的 `cn.py editor-pack`（仅 Muse 渠道）另产 `.editor/space-pack/` 空间装载包：`project.json`（stage/script/voiceConfig/meta/shots/captions 带时码/theme/cover，空间装载后同样能改文稿选配音）、`proxy/` 代理帧图集、`mix.mp3`（有混音才有）、`fonts/` 工程字体、`custom.js`（有才有）、`manifest.json`（片名/镜数/时长/生成时间与文件清单）；已有文件增量跳过。纯静态托管（无保存接口）时编辑器保存改为下载 `CHANGES.json` + `film.json`，由 Agent 写回。
+- `editor-data.json`：`{version, projectName, stage, script（可为 null）, voiceConfig（可为 null）, meta, shots, captions（带 t0/t1，zh 不带竖线）, theme（工程 `film.json` 的整份副本，缺 theme 报错）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
+- 保存 `POST /api/save {project, changes}`：服务端以 `editor-data.json` 为基线重算字段级 diff（不信任客户端清单），写回前先校验文稿/配音基本项（行 id 唯一、zh 非空、音色在清单、语速在规范区间、语言合法）与字幕/主题（`lib/timeline.mjs` `validateCaptionsAndTheme`，与正式 validate 同一份规则；无字幕条的第 1 步工程跳过字幕校验），不合格返回明确错误且不写文件；合格才写回 `film.json`（script/voice.config 原样写回、标题角标同步 meta、字幕保留 clause 并去掉编译时码、封面裁切存 `meta.cover.ratios`）并在工程根生成 `CHANGES.json`，同时刷新基线。`film.json` 在编辑期间被改过（sourceHash 不符）返回 409，不覆盖。
+- 配音试听（本地版）：`POST /api/voice-preview {voiceConfig, text?}`，服务端白名单校验后固定命令 `core/tts/tts.py` 生成一句样例 wav 返回播放；单飞、生成中再 POST 返回 409。空间版无服务端时按钮提示不可用、只保存选择。
 - 渲染全清按钮：确认低清已审、字幕改字不自动重配音后，有未保存改动先保存，再 `POST /api/render`（无参数，固定命令 `cn.py render` → `cn.py check --file <out 最新 mp4>`，日志 `.editor/render.log`，单飞、渲染中再 POST 返回 409）；`GET /api/render` 返回 `{state:idle|running|done|error, startedAt, finishedAt, output, error}`，前端每 2 秒轮询显示状态。
 - `CHANGES.json`：`{savedAt, project, changes:[{path, oldValue, newValue, description（大白话）, redo:[...]}], todo:[去重后的待重做事项]}`。Agent 保存后读它照单重做，不用用户口头同步。影响规则：
 
 | 改了什么 | 待重做 |
 |---|---|
+| 文稿行（中/英） | 事实复核该行 + 重新派生字幕 + 同步 lines 并重配音该行 + 时码重编译 |
+| 文稿整篇导入/大改（行数变或半数以上行改） | 全文事实核查（排最前）+ 字幕派生 + 受影响行重配音 |
+| 配音音色/语速/语言 | 全片重配音（同步 lines）+ 时码重编译 + 重渲受影响段并重混音 |
+| 标题/角标（文稿页或 meta） | 首页与封面重渲 |
 | 字幕文字（中/英） | 重配音该句 + 时码重编译 + 重渲受影响段并重混音 |
 | 字幕仅标点/高亮 | 只重渲字幕 |
 | theme 参数 | 只重渲受影响段 |

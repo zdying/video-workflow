@@ -6,7 +6,9 @@ wav + words.json + voice-manifest.json 哈希绑定 + 实拍占比 50% + credit/
 陈旧 words 遮蔽、wav 比 words 新、手改 words、starts 重叠、语速越界，
 每条都必须非零退出。
 """
+import contextlib
 import hashlib
+import io
 import importlib.util
 import json
 import os
@@ -161,6 +163,12 @@ class TestCnCli(unittest.TestCase):
             self.assertNotIn("theme", tpl)
             theme = {k: v for k, v in film["theme"].items() if k != "_comment"}
             self.assertEqual(theme, cn.default_theme(film["meta"]))
+            # 编辑器从第 1 步：新工程自带文稿源、配音选择、stage=1
+            self.assertEqual(film["meta"]["stage"], 1)
+            self.assertTrue(film["script"]["lines"])
+            self.assertEqual(film["script"]["bugZh"], film["meta"]["bugZh"])
+            self.assertEqual(film["voice"]["config"],
+                             {"voice": "bm_george", "speed": 1.12, "lang": "en-gb"})
 
     def test_template_with_voice_artifacts_validates(self):
         """模板原样 + 合法配音产物（wav/words/manifest）+ 占位帧文件，validate 必须通过。
@@ -642,6 +650,28 @@ class TestBlackFlickerPauseTiming(unittest.TestCase):
         again, _, gaps2 = cn.apply_sentence_pauses(starts, bounds, ids,
                                                    beat_ids=["L20"])
         self.assertEqual((new, gaps), (again, gaps2))
+
+    def test_dotted_abbrev_warns_without_blocking(self):
+        lines = [
+            {"id": "L01", "text": "AI is taking jobs, said MIT."},
+            {"id": "L02", "text": "Generative A.I. and Chat G.P.T. changed writing."},
+            {"id": "L03", "text": "M.I.T. ran the experiment in the U.S."},
+        ]
+        self.assertEqual(cn.dotted_abbrev_hits(lines),
+                         [("L02", ["A.I.", "G.P.T."]), ("L03", ["M.I.T.", "U.S."])])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            hits = cn.warn_dotted_abbreviations(lines)  # 只警告、不抛错不阻断
+        self.assertEqual(len(hits), 2)
+        out = err.getvalue()
+        self.assertIn("警告", out)
+        self.assertIn("L02", out)
+        self.assertIn("「A.I.」", out)
+        self.assertIn("改成「AI」", out)
+        self.assertIn("改成「GPT」", out)
+        # 按读音写的缩写不误报
+        self.assertEqual(cn.dotted_abbrev_hits(
+            [{"id": "L01", "text": "AI, MIT and ChatGPT."}]), [])
 
     def test_pause_legacy_params_deleted(self):
         # 旧停顿参数已删除：函数不再接受 threshold/add

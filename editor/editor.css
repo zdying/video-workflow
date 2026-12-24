@@ -124,3 +124,13 @@ input:focus, textarea:focus { border-color: var(--accent); }
   #modal { align-items: center; }
   #modal-card { border-radius: 16px; }
 }
+#tabs button:disabled { opacity: .35; }
+select { font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; width: 100%; }
+.field input[type="text"] { width: 100%; font-size: 16px; }
+.script-line { border-top: 1px solid var(--border); padding-top: 6px; }
+.script-line-head { display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 16px 0; }
+.ghost-btn { border: 1px solid var(--accent); color: var(--accent); border-radius: 8px;
+  padding: 10px 14px; font-weight: 600; min-height: 44px; }
+.ghost-btn.small { min-height: 36px; padding: 4px 10px; font-size: 13px; }

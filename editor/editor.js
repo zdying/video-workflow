@@ -49,7 +49,34 @@ const rgbaHex = (v) => { const { r, g, b } = parseRgba(v);
   return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join(''); };
 const withRgb = (v, hex) => { const { a } = parseRgba(v); const n = parseRgba(hex);
   return `rgba(${n.r},${n.g},${n.b},${a})`; };
-const TABS = [['captions', '字幕'], ['theme', '主题'], ['cover', '封面'], ['shot', '镜头']];
+const TABS = [['script', '文稿'], ['voice', '配音'], ['captions', '字幕'],
+  ['theme', '主题'], ['cover', '封面'], ['shot', '镜头']];
+// 配音页音色清单与 tools/editor.py VOICE_OPTIONS 同一份口径
+const VOICE_OPTIONS = [
+  ['bm_george', 'George · 英式男声（默认）'], ['bm_lewis', 'Lewis · 英式男声'],
+  ['bm_daniel', 'Daniel · 英式男声'], ['bf_emma', 'Emma · 英式女声'],
+  ['bf_isabella', 'Isabella · 英式女声'], ['am_michael', 'Michael · 美式男声'],
+  ['am_fenrir', 'Fenrir · 美式男声'], ['af_heart', 'Heart · 美式女声'],
+  ['af_bella', 'Bella · 美式女声'], ['zf_xiaoxiao', '晓晓 · 中文女声'],
+  ['zm_yunyang', '云扬 · 中文男声'],
+];
+const VOICE_LANGS = [['en-gb', '英语（英式）'], ['en-us', '英语（美式）'], ['cmn', '中文']];
+// 页签解锁：有 script 才有文稿/配音页（第 1 步起）；meta.stage<4 时
+// 字幕/主题/封面/镜头置灰（第 4 步分镜起可用）；旧工程无 stage/script
+// 只显示原有页签且全可用，不报错。
+function tabState(key) {
+  const stage = project?.meta?.stage;
+  if (key === 'script') return { visible: !!project?.script, enabled: !!project?.script };
+  if (key === 'voice') return { visible: !!(project?.script || project?.voiceConfig),
+    enabled: !!(project?.script || project?.voiceConfig) };
+  if (typeof stage === 'number' && stage < 4)
+    return { visible: true, enabled: false, note: '第 4 步分镜起可用' };
+  if (key === 'captions') return { visible: true, enabled: !!project?.captions?.length,
+    note: '还没有字幕条' };
+  if (key === 'cover' || key === 'shot') return { visible: true,
+    enabled: !!project?.shots?.length, note: '还没有镜头' };
+  return { visible: true, enabled: true };
+}
 
 // ---------- 字幕 zh：输入框直接写 {} 标高亮（可多个），列表/预览渲染时不显示花括号 ----------
 const plainZh = (zh) => String(zh || '').replace(/[{}]/g, '');
@@ -84,6 +111,17 @@ function describe(c) {
   let m;
   if ((m = c.path.match(/^theme\.(?:caption|colors)\.(\w+)$/)))
     return `${FIELD_LABEL[m[1]] || m[1]} ${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
+  if ((m = c.path.match(/^script\.lines\[(\d+)\]\.(zh|en|id)$/)))
+    return `文稿第 ${+m[1] + 1} 行${{ zh: '中文', en: '英文', id: '行号' }[m[2]]}改了：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
+  if ((m = c.path.match(/^script\.lines\[(\d+)\]$/))) {
+    if (c.newValue == null) return `文稿删了第 ${+m[1] + 1} 行：${fmtVal(c.oldValue?.zh)}`;
+    if (c.oldValue == null) return `文稿新增第 ${+m[1] + 1} 行：${fmtVal(c.newValue?.zh)}`;
+    return `文稿第 ${+m[1] + 1} 行整行改了`;
+  }
+  if ((m = c.path.match(/^(?:script|meta)\.(titleZh|titleEn|bugZh|bugTopicZh)$/)))
+    return `${{ titleZh: '标题', titleEn: '英文标题', bugZh: '角标栏目', bugTopicZh: '标题短名' }[m[1]]}改了：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
+  if ((m = c.path.match(/^voiceConfig\.(voice|speed|lang)$/)))
+    return `${{ voice: '配音音色', speed: '配音语速', lang: '配音语言' }[m[1]]}改了：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
   if ((m = c.path.match(/^captions\[(\d+)\]\.(zh|en)$/)))
     return `第 ${+m[1] + 1} 条字幕${m[2] === 'zh' ? '中文' : '英文'}改了：${fmtVal(c.oldValue)} → ${fmtVal(c.newValue)}`;
   if ((m = c.path.match(/^shots\[([^\]]+)\]\.params\.(\w+)$/))) {
@@ -101,6 +139,17 @@ function describe(c) {
 const plainText = (s) => String(s || '').replace(/[\s，。？！；、,.?!;:{}]/g, '');
 function redoFor(c) {
   let m;
+  if ((m = c.path.match(/^script\.lines\[(\d+)\]\./)))
+    return [`事实复核文稿第 ${+m[1] + 1} 行`, '重新派生字幕（clause 分句与高亮）',
+      `同步 audio/lines.json 并重配音第 ${+m[1] + 1} 行`, '时码重编译（cn.py validate）'];
+  if (c.path.startsWith('script.lines'))
+    return ['全文事实核查', '重新派生字幕（clause 分句与高亮）',
+      '同步 audio/lines.json 并重配音受影响行', '时码重编译（cn.py validate）'];
+  if (/^(?:script|meta)\.(titleZh|titleEn|bugZh|bugTopicZh)$/.test(c.path))
+    return ['首页与封面重渲'];
+  if (c.path.startsWith('voiceConfig.'))
+    return ['全片重配音（按新音色/语速/语言同步 audio/lines.json）',
+      '时码重编译（cn.py validate）', '重渲受影响段并重混音'];
   if ((m = c.path.match(/^captions\[(\d+)\]\.(zh|en)$/))) {
     return plainText(c.oldValue) === plainText(c.newValue)
       ? ['只重渲字幕（仅标点/高亮变化）']
@@ -123,18 +172,33 @@ function redoFor(c) {
 function buildChanges(saved, current) {
   const view = (p) => {
     const v = clone({ meta: p.meta, shots: p.shots, captions: p.captions,
-      theme: p.theme, cover: p.cover });
+      theme: p.theme, cover: p.cover, script: p.script ?? null,
+      voiceConfig: p.voiceConfig ?? null });
     if (isObj(v.meta?.cover)) delete v.meta.cover.ratios;
     return v;
   };
   const changes = diffValues(view(saved), view(current))
     .map((c) => ({ ...c, description: describe(c), redo: redoFor(c) }));
-  return { changes, todo: [...new Set(changes.flatMap((c) => c.redo))] };
+  let todo = [...new Set(changes.flatMap((c) => c.redo))];
+  const oldLines = saved.script?.lines || [], newLines = current.script?.lines || [];
+  const touched = new Set(changes.map((c) => c.path.match(/^script\.lines\[(\d+)\]\./)?.[1])
+    .filter((x) => x !== undefined));
+  if (newLines.length && (oldLines.length !== newLines.length
+      || touched.size >= Math.max(2, Math.ceil(newLines.length / 2))))
+    todo = ['全文事实核查（文稿整篇导入/大改）', '重新派生字幕（clause 分句与高亮）',
+      '同步 audio/lines.json 并重配音受影响行', '时码重编译（cn.py validate）',
+      ...todo.filter((t) => !t.startsWith('全文事实核查')
+        && !/^事实复核文稿第 \d+ 行/.test(t)
+        && !/^同步 audio\/lines\.json 并重配音第 \d+ 行/.test(t)
+        && !['重新派生字幕（clause 分句与高亮）',
+             '同步 audio/lines.json 并重配音受影响行',
+             '时码重编译（cn.py validate）'].includes(t))];
+  return { changes, todo };
 }
 
 // ---------- 状态 ----------
 let data = null, project = null, saved = null;
-let tab = 'captions', shotIndex = 0, capIndex = 0, ratioKey = 'ratio169';
+let tab = 'script', shotIndex = 0, capIndex = 0, ratioKey = 'ratio169';
 let time = 0, playing = false, muted = false;
 let undoStack = [], redoStack = [], lastEdit = { label: '', at: 0 };
 let createEngine = null, engine = null, engineTimer = 0, coverTimer = 0;
@@ -175,7 +239,7 @@ function redo() {
 }
 function afterChange(label = '') {
   const { changes } = buildChanges(saved, project);
-  $('#title').innerHTML = esc(project.meta.titleZh || data.projectName)
+  $('#title').innerHTML = esc(project.script?.titleZh || project.meta.titleZh || data.projectName)
     + (changes.length ? `<span class="dirty">${changes.length} 处未保存</span>` : '');
   $('#save').textContent = `保存并生成清单${changes.length ? `（${changes.length} 处改动）` : ''}`;
   $('#undo').disabled = !undoStack.length;
@@ -203,6 +267,12 @@ const engineOpts = () => ({
 });
 const toFilm = () => ({
   ...project,
+  // 标题/角标以文稿页为准预览（保存时服务端同步回 meta）
+  meta: { ...project.meta,
+    ...(project.script ? { titleZh: project.script.titleZh || project.meta.titleZh,
+      titleEn: project.script.titleEn || project.meta.titleEn,
+      bugZh: project.script.bugZh || project.meta.bugZh,
+      bugTopicZh: project.script.bugTopicZh || project.meta.bugTopicZh } : {}) },
   captions: project.captions.map((c) => ({ ...c, zh: String(c.zh || '') })),
 });
 function showError(msg) {
@@ -278,6 +348,49 @@ function sliderRow(label, bind, value, min, max, step) {
     <input type="number" data-num="${bind}" min="${min}" max="${max}" step="${step}"
       value="${Math.round(value * 100) / 100}" aria-label="${esc(label)}数值"></div>`;
 }
+function scriptHTML() {
+  const sc = project.script;
+  if (!sc) return '<p class="note">这个工程没有文稿数据（旧工程），文稿页不可用。</p>';
+  const field = (label, key, value) => `<div class="field"><label>${label}</label>
+    <input type="text" data-script-field="${key}" value="${esc(value || '')}"></div>`;
+  return `<div style="padding-bottom:12px">
+    ${field('标题', 'titleZh', sc.titleZh)}
+    ${field('英文标题', 'titleEn', sc.titleEn)}
+    ${field('角标栏目', 'bugZh', sc.bugZh)}
+    ${field('标题短名（角标）', 'bugTopicZh', sc.bugTopicZh)}
+    <p class="note">文稿行是源：字幕条和配音行都由它派生。改行保存后，Agent 先做事实复核，再重新派生字幕并重配音该行。</p>
+    ${(sc.lines || []).map((line, i) => `<div class="script-line">
+      <div class="script-line-head"><b>${esc(line.id || `L${i + 1}`)}</b>
+        <button class="ghost-btn small" data-action="script-del" data-line="${i}">删行</button></div>
+      <div class="field"><label>中文</label>
+        <textarea rows="2" data-script-line="${i}" data-lang="zh">${esc(line.zh)}</textarea></div>
+      <div class="field"><label>英文（配音稿）</label>
+        <textarea rows="2" data-script-line="${i}" data-lang="en">${esc(line.en)}</textarea></div>
+    </div>`).join('')}
+    <div style="padding:10px 16px"><button class="ghost-btn" data-action="script-add">加一行</button></div>
+    <div class="field"><label>导入自己的文稿（整篇粘贴，按段落/换行拆行）</label>
+      <textarea rows="6" id="script-import" placeholder="把整篇文稿粘贴到这里，段落之间空一行"></textarea></div>
+    <div style="padding:10px 16px"><button class="ghost-btn" data-action="script-import">导入并拆行（替换现有行，英文保留同序旧行）</button></div>
+    <p class="note">导入后逐行检查再保存；整篇导入保存后 Agent 做全文事实核查。</p>
+  </div>`;
+}
+function voiceHTML() {
+  const cfg = project.voiceConfig || { voice: 'bm_george', speed: 1.12, lang: 'en-gb' };
+  return `<div style="padding:8px 0 12px">
+    <div class="field"><label>音色</label>
+      <select data-voice-field="voice">${VOICE_OPTIONS.map(([v, label]) =>
+        `<option value="${v}" ${v === cfg.voice ? 'selected' : ''}>${label}</option>`).join('')}
+      </select></div>
+    ${sliderRow('语速', 'voice:speed', cfg.speed, 1.1, 1.17, 0.01)}
+    <div class="field"><label>语言</label>
+      <select data-voice-field="lang">${VOICE_LANGS.map(([v, label]) =>
+        `<option value="${v}" ${v === cfg.lang ? 'selected' : ''}>${label}</option>`).join('')}
+      </select></div>
+    <div style="padding:10px 16px"><button class="ghost-btn" data-action="voice-preview">生成试听（一句样例）</button></div>
+    <div style="padding:0 16px"><audio id="voice-preview-audio" controls hidden style="width:100%"></audio></div>
+    <p class="note">第 2 步生成配音前在这里选；保存后 Agent 按新选择同步配音行并全片重配音。空间版没有服务端时试听不可用，只保存选择。</p>
+  </div>`;
+}
 function captionListHTML() {
   return `<ul class="cap-list">${project.captions.map((cap, i) => `
     <li class="${i === capIndex ? 'active' : ''}">
@@ -346,18 +459,26 @@ function shotHTML() {
     <p class="note">复杂参数（坐标组、面板等）不在这里改。</p></div>`;
 }
 function renderPanel() {
-  $('#panel').innerHTML =
-    tab === 'captions' ? (isDesktop() ? captionEditorHTML(capIndex) : captionListHTML())
+  const st = tabState(tab);
+  $('#panel').innerHTML = !st.enabled
+    ? `<p class="note">${esc(st.note || '这一页还不可用')}</p>`
+    : tab === 'script' ? scriptHTML()
+    : tab === 'voice' ? voiceHTML()
+    : tab === 'captions' ? (isDesktop() ? captionEditorHTML(capIndex) : captionListHTML())
     : tab === 'theme' ? themeHTML()
     : tab === 'cover' ? coverHTML()
     : shotHTML();
-  $('#side').innerHTML = captionListHTML();
+  $('#side').innerHTML = project.captions.length ? captionListHTML()
+    : '<p class="note">字幕条第 4 步由文稿派生后出现。</p>';
 }
 function renderTabs() {
-  $('#tabs').innerHTML = TABS.map(([key, label]) =>
-    `<button role="tab" data-tab="${key}" aria-selected="${tab === key}">${
+  $('#tabs').innerHTML = TABS.filter(([key]) => tabState(key).visible).map(([key, label]) => {
+    const st = tabState(key);
+    return `<button role="tab" data-tab="${key}" aria-selected="${tab === key}"
+      ${st.enabled ? '' : `disabled title="${esc(st.note || '还不可用')}"`}>${
       key === 'shot' && project?.shots[shotIndex] ? `镜头 ${esc(project.shots[shotIndex].id)}` : label
-    }</button>`).join('');
+    }</button>`;
+  }).join('');
 }
 function renderStrip() {
   $('#strip').innerHTML = project.shots.map((s, i) => {
@@ -393,6 +514,7 @@ function selectCaption(i) {
   renderTabs();
 }
 function setTab(next) {
+  if (!tabState(next).enabled) { toast(tabState(next).note || '这一页还不可用'); return; }
   tab = next;
   const cover = tab === 'cover';
   if (cover) pause();
@@ -444,6 +566,30 @@ function togglePlay() {
   } else start();
 }
 
+async function previewVoice(btn) {
+  const cfg = project.voiceConfig || {};
+  btn.disabled = true; btn.textContent = '生成试听中…';
+  try {
+    const r = await fetch('/api/voice-preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voiceConfig: cfg,
+        text: project.script?.lines?.find((l) => (cfg.lang === 'cmn' ? l.zh : l.en))?.[cfg.lang === 'cmn' ? 'zh' : 'en'] || '' }),
+    });
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(body.error || `HTTP ${r.status}`);
+    }
+    const url = URL.createObjectURL(await r.blob());
+    const el = $('#voice-preview-audio');
+    el.src = url; el.hidden = false;
+    await el.play().catch(() => toast('试听已生成，点播放听'));
+  } catch (e) {
+    toast(`试听不可用（${e.message}）；选择已保留，保存后 Agent 按此生成`, 7000);
+  } finally {
+    btn.disabled = false; btn.textContent = '生成试听（一句样例）';
+  }
+}
+
 // ---------- 保存 ----------
 function download(name, obj) {
   const a = document.createElement('a');
@@ -470,7 +616,8 @@ async function saveProject() {
     const meta = clone(project.meta);
     meta.cover = { ...(meta.cover || {}), ratios: project.cover };
     download('film.json', {
-      meta, theme: project.theme, shots: project.shots,
+      meta, script: project.script, voice: { config: project.voiceConfig },
+      theme: project.theme, shots: project.shots,
       captions: project.captions.map((c) => {
         const out = { ...c };
         if (out.clause) { delete out.t0; delete out.t1; }
@@ -626,16 +773,63 @@ function bindEvents() {
       toggle.setAttribute('aria-checked', project.shots[shotIndex].params[key]);
       return;
     }
-    const action = e.target.closest('[data-action]')?.dataset.action;
-    if (action === 'cover-reset') {
+    const actionEl = e.target.closest('[data-action]');
+    const action = actionEl?.dataset.action;
+    if (action === 'script-add') {
+      update('script-add', (d) => {
+        const lines = d.script.lines;
+        lines.push({ id: `L${String(lines.length + 1).padStart(2, '0')}`, zh: '', en: '' });
+      });
+      renderPanel();
+    } else if (action === 'script-del') {
+      const i = Number(actionEl.dataset.line);
+      update('script-del', (d) => { d.script.lines.splice(i, 1); });
+      renderPanel();
+    } else if (action === 'script-import') {
+      const raw = $('#script-import')?.value || '';
+      const chunks = raw.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+      const parts = chunks.length > 1 ? chunks
+        : raw.split('\n').map((x) => x.trim()).filter(Boolean);
+      if (!parts.length) { toast('先粘贴文稿再导入'); return; }
+      update('script-import', (d) => {
+        const old = d.script.lines || [];
+        d.script.lines = parts.map((zh, i) => ({
+          id: `L${String(i + 1).padStart(2, '0')}`, zh, en: old[i]?.en || '',
+        }));
+      });
+      renderPanel();
+      toast(`已拆成 ${parts.length} 行，逐行检查后保存`);
+    } else if (action === 'voice-preview') {
+      previewVoice(actionEl);
+    } else if (action === 'cover-reset') {
       update('cover-crop-reset', (d) => {
         Object.assign(d.cover[ratioKey], { cropX: 0, cropY: 0, cropScale: 1 });
       });
       renderPanel();
     }
   });
+  $('#panel').addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.dataset.voiceField) {
+      const key = el.dataset.voiceField;
+      update(`voice-${key}`, (d) => {
+        d.voiceConfig = { ...(d.voiceConfig || {}), [key]: el.value };
+        // 音色前缀决定默认语言（bm/bf 英式、am/af 美式、zf/zm 中文），可再手动改
+        if (key === 'voice') d.voiceConfig.lang =
+          el.value.startsWith('b') ? 'en-gb' : el.value.startsWith('z') ? 'cmn' : 'en-us';
+      });
+      renderPanel();
+    }
+  });
   $('#panel').addEventListener('input', (e) => {
     const el = e.target;
+    if (el.dataset.scriptField) {
+      const key = el.dataset.scriptField;
+      update(`script-${key}`, (d) => { d.script[key] = el.value; });
+    } else if (el.dataset.scriptLine !== undefined) {
+      const i = Number(el.dataset.scriptLine), lang = el.dataset.lang;
+      update(`script-line-${i}-${lang}`, (d) => { d.script.lines[i][lang] = el.value; });
+    } else
     if (el.dataset.bind === 'cap-zh') {
       const zh = el.value;
       update(`cap-zh-${capIndex}`, (d) => { d.captions[capIndex].zh = zh; });
@@ -651,6 +845,7 @@ function bindEvents() {
       const [kind, key] = bind.split(':');
       update(`${kind}-${key}`, (d) => {
         if (kind === 'theme') d.theme.caption[key] = value;
+        else if (kind === 'voice') d.voiceConfig = { ...(d.voiceConfig || {}), speed: value };
         else d.cover[ratioKey][key] = value;
       });
       // 滑杆与数字框互相同步
@@ -658,6 +853,7 @@ function bindEvents() {
         el.dataset.slider ? `[data-num="${bind}"]` : `[data-slider="${bind}"]`);
       if (pair) pair.value = Math.round(value * 100) / 100;
       if (kind === 'cover') drawCoverCrop();
+      if (kind === 'voice') return;
     } else if (el.dataset.color) {
       const key = el.dataset.color;
       update(`theme-${key}`, (d) => { d.theme.caption[key] = el.value.toUpperCase(); });
@@ -751,10 +947,13 @@ async function init() {
   const r = await fetch(`${projectBase}.editor/editor-data.json`);
   if (!r.ok) throw new Error(`读不到工程数据（HTTP ${r.status}）。先在工程目录跑 cn.py editor <工程目录> 再打开它打印的 URL。`);
   data = await r.json();
-  project = { meta: data.meta, shots: data.shots, captions: data.captions,
-    theme: data.theme, cover: data.cover };
+  project = { meta: data.meta, script: data.script ?? null,
+    voiceConfig: data.voiceConfig ?? null, shots: data.shots,
+    captions: data.captions, theme: data.theme, cover: data.cover };
+  tab = project.script && (typeof data.stage !== 'number' || data.stage < 4)
+    ? 'script' : 'captions';
   saved = clone(project);
-  document.title = `${project.meta.titleZh || data.projectName} · 字幕新闻编辑器`;
+  document.title = `${project.script?.titleZh || project.meta.titleZh || data.projectName} · 字幕新闻编辑器`;
   $('#scrub').max = project.meta.dur || 0;
   if (data.hasAudio) {
     audio.src = `${projectBase}.editor/mix.mp3`;

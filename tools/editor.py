@@ -30,6 +30,12 @@ COVER_DEFAULTS = {
 ASSET_PARAM_KEYS = {"asset", "bgAsset", "pattern", "frames", "bgFrames",
                     "src", "image", "photo", "still", "poster"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+# 配音页音色清单（Kokoro 常用音色）与默认选择；语速规范区间见第 2 步。
+VOICE_OPTIONS = ["bm_george", "bm_lewis", "bm_daniel", "bf_emma", "bf_isabella",
+                 "am_michael", "am_fenrir", "af_heart", "af_bella",
+                 "zf_xiaoxiao", "zm_yunyang"]
+VOICE_LANGS = ("en-gb", "en-us", "cmn")
+DEFAULT_VOICE_CONFIG = {"voice": "bm_george", "speed": 1.12, "lang": "en-gb"}
 
 
 # ---------------------------------------------------------------- 基础读写
@@ -251,9 +257,21 @@ def build_editor_data(proj, skill):
         rel = shot_thumb_rel(shot)
         if rel:
             thumbs[shot.get("id")] = rel
+    script = copy.deepcopy(film.get("script")) if isinstance(film.get("script"), dict) else None
+    voice_cfg = (film.get("voice") or {}).get("config")
+    if isinstance(voice_cfg, dict) or script:
+        # 有文稿（第 1 步起）就给配音页默认选择，缺字段用默认补齐；
+        # 旧工程无 script 且无 config 不加新页签数据
+        voice_cfg = {**DEFAULT_VOICE_CONFIG,
+                     **(voice_cfg if isinstance(voice_cfg, dict) else {})}
+    else:
+        voice_cfg = None
     return {
         "version": 1,
         "projectName": proj.name,
+        "stage": meta.get("stage"),
+        "script": script,
+        "voiceConfig": voice_cfg,
         "meta": meta,
         "shots": copy.deepcopy(film.get("shots") or []),
         "captions": captions,
@@ -277,6 +295,113 @@ def prepare_editor(proj, skill):
     if data["timingEstimated"]:
         print("[editor] 注意：没有编译时码，字幕时刻为估算；先跑 cn.py validate 再开编辑器更准")
     return data
+
+
+def _copy_if_newer(src, dest):
+    """增量复制：目标已存在且不旧于源、大小一致就跳过。返回是否复制。"""
+    src, dest = Path(src), Path(dest)
+    if dest.exists() and dest.stat().st_size == src.stat().st_size \
+            and dest.stat().st_mtime >= src.stat().st_mtime:
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dest)
+    return True
+
+
+def _prune_pack_dir(pack_dir, keep_rels):
+    """删掉装载包里已不在清单内的旧文件（素材换掉后不留孤儿代理帧/字体）。"""
+    if not pack_dir.exists():
+        return
+    for f in sorted(pack_dir.rglob("*"), reverse=True):
+        if f.is_file() and str(f.relative_to(pack_dir)) not in keep_rels:
+            f.unlink()
+        elif f.is_dir() and not any(f.iterdir()):
+            f.rmdir()
+
+
+def cmd_editor_pack(proj, skill):
+    """打包空间装载包到 <工程>/.editor/space-pack/（手机/Muse 编辑器空间用）。
+
+    代理帧/混音/editor 数据复用 prepare_editor 同一套逻辑，不另写一份。
+    包内布局（空间装载契约）：
+      project.json   与 editor-data.json 同形：{version, projectName, stage,
+                     script（文稿源，可为 null）, voiceConfig（音色/语速/语言，
+                     可为 null）, meta, shots, captions（带 t0/t1）, theme,
+                     cover, thumbs, hasAudio, timingEstimated, sourceHash}
+      proxy/<相对路径> 480px 代理帧，路径与 shots 引用一致（引擎按 pattern 取）
+      mix.mp3        混音（有 out/mix.wav 才有；manifest.hasAudio 标明）
+      fonts/         工程字体子集原样复制
+      custom.js      工程定制镜头（有才有；manifest.hasCustom 标明）
+      manifest.json  {version, projectName, titleZh, shotCount, captionCount,
+                     durationSec, generatedAt, hasAudio, hasCustom,
+                     proxyCount, timingEstimated, files:[包内相对路径]}
+    已有文件增量跳过；清单外旧代理帧/字体清掉。
+    """
+    proj = Path(proj)
+    if not (proj / "film.json").exists():
+        raise SystemExit(f"[editor-pack] {proj} 里没有 film.json，先确认工程目录")
+    film = load_json(proj / "film.json")
+    data = prepare_editor(proj, skill)
+    pack = proj / ".editor" / "space-pack"
+    pack.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(pack / "project.json", data)
+
+    proxy_rels = []
+    for rel in collect_image_refs(film):
+        src = proj / ".editor" / "proxy" / rel
+        if src.is_file():
+            _copy_if_newer(src, pack / "proxy" / rel)
+            proxy_rels.append(rel)
+    _prune_pack_dir(pack / "proxy", set(proxy_rels))
+
+    has_audio = (proj / ".editor" / "mix.mp3").exists()
+    if has_audio:
+        _copy_if_newer(proj / ".editor" / "mix.mp3", pack / "mix.mp3")
+    elif (pack / "mix.mp3").exists():
+        (pack / "mix.mp3").unlink()
+
+    font_rels = []
+    fonts_dir = proj / "fonts"
+    if fonts_dir.is_dir():
+        for f in sorted(fonts_dir.iterdir()):
+            if f.is_file():
+                _copy_if_newer(f, pack / "fonts" / f.name)
+                font_rels.append(f.name)
+    _prune_pack_dir(pack / "fonts", set(font_rels))
+
+    has_custom = (proj / "custom.js").exists()
+    if has_custom:
+        _copy_if_newer(proj / "custom.js", pack / "custom.js")
+    elif (pack / "custom.js").exists():
+        (pack / "custom.js").unlink()
+
+    files = ["project.json"] + [f"proxy/{r}" for r in proxy_rels] \
+        + (["mix.mp3"] if has_audio else []) \
+        + [f"fonts/{r}" for r in font_rels] \
+        + (["custom.js"] if has_custom else []) + ["manifest.json"]
+    meta = film.get("meta") or {}
+    manifest = {
+        "version": 1,
+        "projectName": proj.name,
+        "titleZh": meta.get("titleZh") or proj.name,
+        "shotCount": len(film.get("shots") or []),
+        "captionCount": len(data["captions"]),
+        "durationSec": meta.get("dur"),
+        "generatedAt": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "hasAudio": has_audio,
+        "hasCustom": has_custom,
+        "hasScript": data.get("script") is not None,
+        "stage": data.get("stage"),
+        "voiceConfig": data.get("voiceConfig"),
+        "proxyCount": len(proxy_rels),
+        "timingEstimated": data["timingEstimated"],
+        "files": sorted(files),
+    }
+    atomic_write_json(pack / "manifest.json", manifest)
+    print(f"[editor-pack] 装载包已生成: {pack}（{manifest['shotCount']} 镜、"
+          f"代理帧 {len(proxy_rels)}、字体 {len(font_rels)}、"
+          f"混音 {'有' if has_audio else '无'}、custom.js {'有' if has_custom else '无'}）")
+    return manifest
 
 
 # ---------------------------------------------------------------- diff 与待重做
@@ -327,6 +452,32 @@ def describe(change):
     m = re.match(r"^theme\.(?:caption|colors)\.(\w+)$", path)
     if m:
         return f"{THEME_LABELS.get(m.group(1), m.group(1))} {fmt_value(ov)} → {fmt_value(nv)}"
+    m = re.match(r"^script\.lines\[(\d+)\]\.(zh|en|id)$", path)
+    if m:
+        what = {"zh": "中文", "en": "英文", "id": "行号"}[m.group(2)]
+        return f"文稿第 {int(m.group(1)) + 1} 行{what}改了：{fmt_value(ov)} → {fmt_value(nv)}"
+    m = re.match(r"^script\.lines\[(\d+)\]$", path)
+    if m:
+        n = int(m.group(1)) + 1
+        if nv is None:
+            return f"文稿删了第 {n} 行：{fmt_value((ov or {}).get('zh'))}"
+        if ov is None:
+            return f"文稿新增第 {n} 行：{fmt_value((nv or {}).get('zh'))}"
+        return f"文稿第 {n} 行整行改了"
+    m = re.match(r"^script\.(titleZh|titleEn|bugZh|bugTopicZh)$", path)
+    if m:
+        what = {"titleZh": "标题", "titleEn": "英文标题", "bugZh": "角标栏目",
+                "bugTopicZh": "标题短名"}[m.group(1)]
+        return f"{what}改了：{fmt_value(ov)} → {fmt_value(nv)}"
+    m = re.match(r"^voiceConfig\.(voice|speed|lang)$", path)
+    if m:
+        what = {"voice": "配音音色", "speed": "配音语速", "lang": "配音语言"}[m.group(1)]
+        return f"{what}改了：{fmt_value(ov)} → {fmt_value(nv)}"
+    m = re.match(r"^meta\.(titleZh|titleEn|bugZh|bugTopicZh)$", path)
+    if m:
+        what = {"titleZh": "标题", "titleEn": "英文标题", "bugZh": "角标栏目",
+                "bugTopicZh": "标题短名"}[m.group(1)]
+        return f"{what}改了：{fmt_value(ov)} → {fmt_value(nv)}"
     m = re.match(r"^captions\[(\d+)\]\.(zh|en)$", path)
     if m:
         lang = "中文" if m.group(2) == "zh" else "英文"
@@ -351,6 +502,20 @@ def _plain_text(s):
 def redo_for(change):
     """一条改动连带要重做什么（影响规则，见 docs/CONTRACT.md「编辑器」）。"""
     path = change["path"]
+    m = re.match(r"^script\.lines\[(\d+)\]\.", path)
+    if m:
+        n = int(m.group(1)) + 1
+        return [f"事实复核文稿第 {n} 行", "重新派生字幕（clause 分句与高亮）",
+                f"同步 audio/lines.json 并重配音第 {n} 行", "时码重编译（cn.py validate）"]
+    if path.startswith("script.lines"):
+        return ["全文事实核查", "重新派生字幕（clause 分句与高亮）",
+                "同步 audio/lines.json 并重配音受影响行", "时码重编译（cn.py validate）"]
+    if re.match(r"^script\.(titleZh|titleEn|bugZh|bugTopicZh)$", path) \
+            or re.match(r"^meta\.(titleZh|titleEn|bugZh|bugTopicZh)$", path):
+        return ["首页与封面重渲"]
+    if path.startswith("voiceConfig."):
+        return ["全片重配音（按新音色/语速/语言同步 audio/lines.json）",
+                "时码重编译（cn.py validate）", "重渲受影响段并重混音"]
     m = re.match(r"^captions\[(\d+)\]\.(zh|en)$", path)
     if m:
         if _plain_text(change["oldValue"]) == _plain_text(change["newValue"]):
@@ -378,7 +543,11 @@ def redo_for(change):
 
 
 def build_changes(baseline, edited):
-    keys = ("meta", "shots", "captions", "theme", "cover")
+    keys = ["meta", "shots", "captions", "theme", "cover"]
+    # script/voiceConfig 只在客户端送了才比（旧客户端不送不算删除）
+    for k in ("script", "voiceConfig"):
+        if k in edited:
+            keys.append(k)
     old = {k: baseline.get(k) for k in keys}
     new = {k: edited.get(k) for k in keys}
     # meta.cover.ratios 与顶层 cover 是同一份配置，只在 cover 下记 diff
@@ -397,6 +566,24 @@ def build_changes(baseline, edited):
         for item in c["redo"]:
             if item not in todo:
                 todo.append(item)
+    # 整篇导入/大改文稿：行数变了或半数以上行被改 → 全文事实核查排最前
+    old_lines = ((baseline.get("script") or {}).get("lines") or [])
+    new_lines = ((edited.get("script") or {}).get("lines") or [])
+    touched = {int(m.group(1)) for c in changes
+               if (m := re.match(r"^script\.lines\[(\d+)\]\.", c["path"]))}
+    if new_lines and (len(old_lines) != len(new_lines)
+                      or len(touched) >= max(2, (len(new_lines) + 1) // 2)):
+        # 整篇口径覆盖逐行口径，避免清单里逐行与整篇重复
+        todo = ["全文事实核查（文稿整篇导入/大改）",
+                "重新派生字幕（clause 分句与高亮）",
+                "同步 audio/lines.json 并重配音受影响行",
+                "时码重编译（cn.py validate）"] + \
+            [t for t in todo if not t.startswith("全文事实核查")
+             and not re.match(r"事实复核文稿第 \d+ 行", t)
+             and not re.match(r"同步 audio/lines\.json 并重配音第 \d+ 行", t)
+             and t not in ("重新派生字幕（clause 分句与高亮）",
+                           "同步 audio/lines.json 并重配音受影响行",
+                           "时码重编译（cn.py validate）")]
     return changes, todo
 
 
@@ -422,12 +609,63 @@ def validate_candidate(skill, film):
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+def validate_script_voice(edited):
+    """保存前基本校验：文稿行 id 唯一、zh 非空；配音选择在清单与规范区间内。"""
+    errors = []
+    script = edited.get("script")
+    if script is not None:
+        if not isinstance(script, dict) or not isinstance(script.get("lines"), list) \
+                or not script["lines"]:
+            errors.append("文稿 script.lines 必须是非空数组")
+        else:
+            seen = set()
+            for i, line in enumerate(script["lines"]):
+                if not isinstance(line, dict):
+                    errors.append(f"文稿第 {i + 1} 行不是对象")
+                    continue
+                lid = str(line.get("id") or "").strip()
+                if not lid:
+                    errors.append(f"文稿第 {i + 1} 行缺 id")
+                elif lid in seen:
+                    errors.append(f"文稿行 id 重复：{lid}")
+                seen.add(lid)
+                if not str(line.get("zh") or "").strip():
+                    errors.append(f"文稿第 {i + 1} 行（{lid or '?'}）中文为空")
+                if line.get("en") is not None and not isinstance(line.get("en"), str):
+                    errors.append(f"文稿第 {i + 1} 行英文必须是字符串")
+        for k in ("titleZh", "bugZh"):
+            if script.get(k) is not None and not str(script.get(k)).strip():
+                errors.append(f"文稿 {k} 不能为空")
+    cfg = edited.get("voiceConfig")
+    if cfg is not None:
+        if not isinstance(cfg, dict):
+            errors.append("配音选择 voiceConfig 必须是对象")
+        else:
+            if cfg.get("voice") not in VOICE_OPTIONS:
+                errors.append(f"配音音色不在清单内：{cfg.get('voice')!r}"
+                              f"（可选 {'/'.join(VOICE_OPTIONS)}）")
+            speed = cfg.get("speed")
+            if not isinstance(speed, (int, float)) or not (1.1 <= speed <= 1.17):
+                errors.append(f"配音语速须在规范区间 1.1–1.17，实际 {speed!r}")
+            if cfg.get("lang") not in VOICE_LANGS:
+                errors.append(f"配音语言只许 {'/'.join(VOICE_LANGS)}，实际 {cfg.get('lang')!r}")
+    return errors
+
+
 def apply_save(proj, skill, payload):
     """把编辑器保存的 project 写回 film.json，生成 CHANGES.json，刷新基线。"""
     edited = (payload or {}).get("project")
-    if not isinstance(edited, dict) or not isinstance(edited.get("shots"), list) \
-            or not isinstance(edited.get("captions"), list):
-        raise ValueError("保存数据不对：缺 project.shots/captions")
+    if not isinstance(edited, dict):
+        raise ValueError("保存数据不对：缺 project")
+    # 第 1 步工程可能还没有镜头/字幕（只有文稿与配音选择），缺省按空表
+    edited = {**edited, "shots": edited.get("shots") or [],
+              "captions": edited.get("captions") or []}
+    if not isinstance(edited["shots"], list) or not isinstance(edited["captions"], list):
+        raise ValueError("保存数据不对：project.shots/captions 必须是数组")
+    basic_errors = validate_script_voice(edited)
+    if basic_errors:
+        raise ValueError("保存被文稿/配音校验拦下，未写文件：\n"
+                         + "\n".join(basic_errors[:8]))
     baseline = load_json(proj / ".editor" / "editor-data.json")
     if baseline.get("sourceHash") != sha256_file(proj / "film.json"):
         raise SaveConflict("film.json 在编辑期间被改过（可能是 Agent 正在改），"
@@ -456,9 +694,19 @@ def apply_save(proj, skill, payload):
         merged.pop("_compiled", None)
         new_caps.append(merged)
     film["captions"] = new_caps
+    if isinstance(edited.get("script"), dict):
+        film["script"] = copy.deepcopy(edited["script"])
+        # 标题/角标以文稿页为准，同步回 meta（渲染与封面读 meta）
+        for k in ("titleZh", "titleEn", "bugZh", "bugTopicZh"):
+            if isinstance(edited["script"].get(k), str) and edited["script"][k].strip():
+                film["meta"][k] = edited["script"][k]
+    if isinstance(edited.get("voiceConfig"), dict):
+        voice = film.get("voice") if isinstance(film.get("voice"), dict) else {}
+        voice["config"] = copy.deepcopy(edited["voiceConfig"])
+        film["voice"] = voice
     if edited.get("theme"):
         film["theme"] = copy.deepcopy(edited["theme"])
-    errors = validate_candidate(skill, film)
+    errors = validate_candidate(skill, film) if film.get("captions") else []
     if errors:
         raise ValueError("保存被字幕/主题校验拦下，未写文件：\n"
                          + "\n".join(errors[:8]))
@@ -515,13 +763,45 @@ def _log_tail(log_path, lines=8):
         return ""
 
 
+# ---------------------------------------------------------------- 配音试听
+
+def run_voice_preview(proj, skill, cfg, text, out_wav):
+    """固定命令生成一句试听：core/tts/tts.py + 临时 lines.json。
+    音色/语速/语言先过白名单校验（validate_script_voice 同口径），
+    客户端不能传命令/路径。成功返回 wav 路径。"""
+    errors = validate_script_voice({"voiceConfig": cfg})
+    if errors:
+        raise ValueError("；".join(errors))
+    text = str(text or "").strip()[:200] or (
+        "这是一句配音试听，听听这个音色和语速。" if cfg.get("lang") == "cmn"
+        else "This is a voice preview. Listen to the voice and the pace.")
+    work = Path(proj) / ".editor" / "voice-preview"
+    work.mkdir(parents=True, exist_ok=True)
+    lines_p = work / "lines.json"
+    atomic_write_json(lines_p, [{"id": "preview", "text": text,
+                                 "voice": cfg["voice"], "speed": cfg["speed"],
+                                 "lang": cfg["lang"]}])
+    tts = Path(skill) / "core" / "tts" / "tts.py"
+    r = subprocess.run([sys.executable, str(tts), str(lines_p), str(work)],
+                       capture_output=True, text=True, timeout=300)
+    wav = work / "preview.wav"
+    if r.returncode != 0 or not wav.exists():
+        tail = (r.stderr or r.stdout or "").strip()[-400:]
+        raise RuntimeError(f"试听生成失败：{tail or '配音工具无输出'}")
+    if Path(out_wav) != wav:
+        shutil.copy2(wav, out_wav)
+    return Path(out_wav)
+
+
 # ---------------------------------------------------------------- 本地服务
 
-def make_server(proj, skill, port, render_runner=None):
+def make_server(proj, skill, port, render_runner=None, voice_preview_runner=None):
     proj, skill = Path(proj).resolve(), Path(skill).resolve()
     roots = [("/editor/", skill / "editor"), ("/lib/", skill / "lib"),
              ("/project/", proj)]
     runner = render_runner or run_render
+    preview_runner = voice_preview_runner or run_voice_preview
+    preview_lock = threading.Lock()
     render_lock = threading.Lock()
     render_state = {"state": "idle", "startedAt": None, "finishedAt": None,
                     "output": None, "error": None}
@@ -607,6 +887,23 @@ def make_server(proj, skill, port, render_runner=None):
             path = unquote(urlparse(self.path).path)
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length else b""
+            if path == "/api/voice-preview":
+                try:
+                    payload = json.loads(raw or b"{}")
+                except Exception:
+                    return self._send(400, {"error": "请求不是合法 JSON"})
+                if not preview_lock.acquire(blocking=False):
+                    return self._send(409, {"error": "正在生成试听，等这一句完成"})
+                try:
+                    out_wav = proj / ".editor" / "voice-preview" / "preview.wav"
+                    out_wav.parent.mkdir(parents=True, exist_ok=True)
+                    preview_runner(proj, skill, payload.get("voiceConfig") or {},
+                                   payload.get("text"), out_wav)
+                    return self._send(200, out_wav.read_bytes(), "audio/wav")
+                except Exception as e:
+                    return self._send(400, {"error": str(e)})
+                finally:
+                    preview_lock.release()
             if path == "/api/render":
                 if not start_render():
                     return self._send(409, {"error": "正在渲染，等这一轮完成",

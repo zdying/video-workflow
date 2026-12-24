@@ -22,8 +22,12 @@
   contact <project>    候选素材拼图初筛（视频每件 3 帧、照片 1 帧，单张最多 36 格）
   scan <project>       入选视频动态间隔时间扫描图（带源时间标记，长视频自动拆多张）
   segments <project>   按 segments.json 精确入点/时长/裁切切割帧序列
-  editor <project>     启动本地编辑器（浏览器改字幕/主题/镜头参数，保存写回
-                       film.json 并生成 CHANGES.json；--port 指定端口）
+  editor <project>     启动本地编辑器（默认路径，任何 Agent 本地可跑；浏览器
+                       改字幕/主题/镜头参数，保存写回 film.json 并生成
+                       CHANGES.json，含渲染全清按钮）
+  editor-pack <project> 可选：打包 Muse 空间装载包到 .editor/space-pack/
+                       （仅 Muse 环境：project.json+代理帧+mix.mp3+字体
+                       +custom.js+manifest.json；不是本地使用的前置）
 
 fail-closed 原则：lib/timeline.mjs 缺失/调用失败硬报错，绝不回退弱校验；
 无 words、无 clause、voicePlaceholder、--no-asr 在 validate/render/
@@ -251,6 +255,32 @@ def load_lines(proj, step="voice"):
         if not isinstance(sp, (int, float)) or not (1.1 <= sp <= 1.17):
             raise StepError(step, f"配音行 {l['id']} 语速 speed={sp} 不在规范 1.1–1.17（lines.json 须显式写 speed）")
     return lines
+
+
+DOTTED_ABBREV_RE = re.compile(r"\b[A-Z](?:\.[A-Z])+\.?(?![A-Za-z])")
+
+
+def dotted_abbrev_hits(lines):
+    """lines 文本里的带点缩写（A.I.、M.I.T.、Chat G.P.T.）：TTS 会逐字母停顿读。
+    返回 [(行 id, [命中词...]), ...]，无命中返回 []。"""
+    hits = []
+    for l in lines:
+        found = DOTTED_ABBREV_RE.findall(str(l.get("text", "")))
+        if found:
+            hits.append((l.get("id"), found))
+    return hits
+
+
+def warn_dotted_abbreviations(lines):
+    """生成前警告带点缩写（不阻断：用户可能有意逐字母读）。返回命中清单。"""
+    hits = dotted_abbrev_hits(lines)
+    for lid, found in hits:
+        for tok in found:
+            print(f"⚠️ [voice] 警告：配音行 {lid} 有带点缩写「{tok}」，"
+                  f"TTS 会逐字母停顿读；按读音写应改成「{tok.replace('.', '')}」"
+                  "（如 AI、MIT、ChatGPT）。确认有意逐字母读可忽略，继续生成。",
+                  file=sys.stderr, flush=True)
+    return hits
 
 
 def wav_duration(p: Path):
@@ -588,12 +618,17 @@ def cmd_new(dest):
     film = {k: v for k, v in film.items() if k != "theme"}
     film = {k: v for item in film.items()
             for k, v in ([item, ("theme", theme)] if item[0] == "meta" else [item])}
+    # 配音默认选择同样建片时注入（模板不复述默认音色值，口径见第 2 步）
+    voice = film.get("voice") if isinstance(film.get("voice"), dict) else {}
+    cfg = voice.get("config") if isinstance(voice.get("config"), dict) else {}
+    voice["config"] = {"voice": "bm_george", "speed": 1.12, "lang": "en-gb", **cfg}
+    film["voice"] = voice
     atomic_write_json(film_path, film)
     bs = dest / "build.sh"
     if bs.exists():
         bs.write_text(bs.read_text(encoding="utf-8").replace("__CN_SKILL__", str(SKILL)), encoding="utf-8")
         bs.chmod(0o755)
-    log("new", f"已创建工程 {dest}（技能目录已写入 build.sh；下一步按 SKILL.md 五步走：文案定稿 → 配音与素材并行 → 定调与分镜 → render --low 低清交审 → render 全清）")
+    log("new", f"已创建工程 {dest}（技能目录已写入 build.sh；编辑器从第 1 步可用：本地 cn.py editor {dest} 改文稿/选配音，Muse 环境用 editor-pack 装空间；下一步按 SKILL.md 五步走）")
     return dest
 
 
@@ -891,6 +926,7 @@ def cmd_voice(proj, force=False, asr=True):
     if film_p.exists() and (load_film(proj).get("meta") or {}).get("voicePlaceholder"):
         raise StepError("voice", "meta.voicePlaceholder=true：占位标记与真配音互斥，先删标记再跑 voice")
     lines = load_lines(proj, step="voice")
+    warn_dotted_abbreviations(lines)
     lines_p = proj / "audio/lines.json"
     vo = proj / "audio/vo"; vo.mkdir(parents=True, exist_ok=True)
     missing = [l["id"] for l in lines if not (vo / f"{l['id']}.wav").exists()]
@@ -2269,7 +2305,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="cn.py", description="caption-news 一条命令 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("new", "validate", "fonts", "voice", "storyboard",
-                 "render", "cover", "srt", "check", "flicker", "contact", "scan", "segments", "editor"):
+                 "render", "cover", "srt", "check", "flicker", "contact", "scan", "segments", "editor", "editor-pack"):
         p = sub.add_parser(name)
         p.add_argument("project")
         if name in ("fonts", "voice"):
@@ -2346,10 +2382,13 @@ def main(argv=None):
                          start=args.start, end=args.end, interval=args.interval)
             elif args.cmd == "segments":
                 cmd_segments(proj, manifest=args.manifest, only=args.only)
-            elif args.cmd == "editor":
+            elif args.cmd in ("editor", "editor-pack"):
                 sys.path.insert(0, str(Path(__file__).resolve().parent))
                 import editor as editor_tool
-                editor_tool.cmd_editor(proj, args.port, SKILL)
+                if args.cmd == "editor":
+                    editor_tool.cmd_editor(proj, args.port, SKILL)
+                else:
+                    editor_tool.cmd_editor_pack(proj, SKILL)
     except StepError as e:
         print(f"失败 [{e.step}]: {e}", file=sys.stderr)
         status, exit_code = "failed", 1

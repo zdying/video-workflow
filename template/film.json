@@ -6,6 +6,7 @@
   "titleZh": "示例标题",
   "titleEn": "Example Title",
   "pack": "caption-news",
+  "stage": 1,
   "bugZh": "示例新闻",
   "bugTopicZh": "示例标题",
   "cover": {
@@ -17,9 +18,24 @@
   "width": 1920,
   "height": 1080
  },
+ "script": {
+  "_comment": "文稿源数据（第 1 步起编辑器文稿页可改）：标题/角标与逐行中英文是源，字幕条 captions 由文稿行派生（clause.line 对应行 id），配音行 audio/lines.json 由文稿行 en（英文配音）派生。改文稿行保存后按 CHANGES 清单做事实复核、重新派生字幕并重配音该行。meta.titleZh/bugZh/bugTopicZh 与此处同步（编辑器保存时写回 meta）。meta.stage 是当前步号，决定编辑器页签解锁（1 文稿/配音页，4 起字幕/主题/封面/镜头页）；推进步骤时 Agent 更新 stage。",
+  "titleZh": "示例标题",
+  "titleEn": "Example Title",
+  "bugZh": "示例新闻",
+  "bugTopicZh": "示例标题",
+  "lines": [
+   {"id": "L01", "zh": "这条河少了三成水。", "en": "The bottom line first: a one-line hook."},
+   {"id": "L02", "zh": "河道比十年前窄了一半。", "en": "This is the file photo."},
+   {"id": "L03", "zh": "账本上，入海水量只剩300。", "en": "On the ledger, the total is three hundred."},
+   {"id": "L04", "zh": "水从源头一路被截走。", "en": "The route runs from start to finish."},
+   {"id": "L05", "zh": "报告写明生态流量底线。", "en": "The document says it plainly."},
+   {"id": "L06", "zh": "账算清了，水才留得住。", "en": "Closing line."}
+  ]
+ },
  "shots": [
   {
-   "_comment": "hook：最大数字第4帧落地；背景为真实实拍帧序列；hook 英文行与首条字幕同屏重叠，模板不写 params.en，英文只由字幕 C01 承担。",
+   "_comment": "hook：最大数字第4帧落地；版式参数 kickerGap/blockPadX/blockPadRight/unitGap/unitInBlock/subjectGap 可在编辑器调（说明行间距/黄块内边距/单位间距/单位进不进黄块/主题词间距）；背景为真实实拍帧序列；hook 英文行与首条字幕同屏重叠，模板不写 params.en，英文只由字幕 C01 承担。",
    "id": "S01",
    "a": 0,
    "b": 2.5,
@@ -31,6 +47,12 @@
     "value": 30,
     "unit": "%",
     "subject": "一年少了三成水",
+    "kickerGap": 38,
+    "blockPadX": 22,
+    "blockPadRight": 26,
+    "unitGap": 22,
+    "unitInBlock": true,
+    "subjectGap": 56,
     "bgAsset": "frames/hook/f",
     "bgFrames": 75,
     "pattern": "frames/hook/f_{i:03d}.jpg",
@@ -316,7 +338,8 @@
   ]
  },
  "voice": {
-  "_comment": "配音行起始时刻，与 audio/lines.json 对应；词级时码由 ASR 生成后编译字幕。",
+  "_comment": "config 是配音选择（第 1/2 步编辑器配音页可改：音色/语速/语言，默认音色由 cn.py new 建片时注入，生成配音时写入 audio/lines.json 每行）；starts 是配音行起始时刻，与 audio/lines.json 对应，词级时码由 ASR 生成后编译字幕。",
+  "config": {"speed": 1.12, "lang": "en-gb"},
   "starts": {
    "L01": 0.1,
    "L02": 2.7,

@@ -34,7 +34,8 @@ python3 tools/cn.py check <project> --file <全清成片实际路径>
 python3 tools/cn.py cover <project>   # 单独产封面三比例
 python3 tools/cn.py srt <project>     # 单独产字幕文件
 python3 tools/cn.py flicker <project> --file <素材>  # 素材整幅闪烁预检
-python3 tools/cn.py editor <project>  # 本地编辑器（分镜/低清/全清交付时启动）
+python3 tools/cn.py editor <project>  # 本地编辑器（默认路径，任何 Agent 本地可跑；第 1 步文案起可用，文稿/配音页先行，字幕等页第 4 步解锁）
+python3 tools/cn.py editor-pack <project>  # 可选：打包 Muse 空间装载包 .editor/space-pack/（仅 Muse 环境）
 ```
 
 系统工具需自行安装：Node 20+、ffmpeg 7+、Python 3.11+（或 uv）。缺失时安装脚本明确报告，不会假装成功。目录分工见 `docs/CONTRACT.md`「目录分工」；做片按 `SKILL.md` 流水线与对应 `steps/` 文档推进；工具实现细节见 `docs/COMPONENTS.md`「工具实现要点」。
