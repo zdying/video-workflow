@@ -975,14 +975,17 @@ class TestMaterialSegments(unittest.TestCase):
                 ([dict(base, forbidden=[[2.5, 4]])], "禁用段"),
                 ([dict(base, crop=[1024, 576, 0, 0])], "放大"),
                 ([base, dict(base, id="s02", **{"in": 2}, out="frames/s02")], "时间重叠"),
-                ([dict(base, id=f"s{i:02d}", **{"in": i * 0.9}, dur=0.8,
-                       out=f"frames/s{i:02d}") for i in range(6)], "超过上限 5"),
             ]
             for segments, needle in cases:
                 self._manifest(proj, segments)
                 with self.assertRaises(cn.StepError) as cm:
                     cn.load_segments_manifest(proj, require_nonempty=True)
                 self.assertIn(needle, str(cm.exception))
+            # 同源超 5 处是风格参考只警告，不再硬拦（源时间段重叠仍硬拦，见上）
+            self._manifest(proj, [dict(base, id=f"s{i:02d}", **{"in": i * 0.9}, dur=0.8,
+                                        out=f"frames/s{i:02d}") for i in range(6)])
+            manifest = cn.load_segments_manifest(proj, require_nonempty=True)
+            self.assertEqual(len(manifest["segments"]), 6)
 
     def test_segments_photo_upscale_capped_at_1x(self):
         with tempfile.TemporaryDirectory() as td:

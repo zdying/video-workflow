@@ -52,7 +52,8 @@ def write_font_subset(proj, chars=None):
 
 
 class TestSoundRulesProductionPath(unittest.TestCase):
-    """whoosh/铃音经 cn.py validate（生产路径）必须被拦。"""
+    """whoosh/铃音/白名单外经 cn.py validate（生产路径）只警告不硬拦；
+    music.soundExceptions 声明例外免警告，格式非法仍拦。"""
 
     def _expect_rejected(self, mutate):
         film = tt.valid_film()
@@ -62,23 +63,50 @@ class TestSoundRulesProductionPath(unittest.TestCase):
             with self.assertRaises(cn.StepError):
                 cn.cmd_validate(proj)
 
-    def test_whoosh_and_bell_foley_rejected(self):
+    def _expect_warned(self, mutate, needle):
+        film = tt.valid_film()
+        mutate(film)
+        with tempfile.TemporaryDirectory() as td:
+            proj = tt.write_project(Path(td), film)
+            result = cn.cmd_validate(proj)
+            self.assertTrue(result["ok"])
+            self.assertTrue(any(needle in w for w in result["warnings"]),
+                            result["warnings"])
+
+    def test_whoosh_and_bell_foley_warned(self):
         for typ in ("whoosh", "ding", "bell", "chime", "glockenspiel", "vibraphone", "tubular_bells"):
             with self.subTest(type=typ):
-                self._expect_rejected(
-                    lambda f, t=typ: f["music"].update(foley=[{"t": 1.0, "type": t}]))
+                self._expect_warned(
+                    lambda f, t=typ: f["music"].update(foley=[{"t": 1.0, "type": t}]),
+                    "禁用声音")
 
-    def test_bell_instrument_rejected(self):
-        self._expect_rejected(lambda f: f["music"].update(instruments=["marimba", "glockenspiel"]))
-        self._expect_rejected(lambda f: f["music"].update(instruments=["vibraphone"]))
+    def test_bell_instrument_warned(self):
+        self._expect_warned(lambda f: f["music"].update(instruments=["marimba", "glockenspiel"]), "禁用声音")
+        self._expect_warned(lambda f: f["music"].update(instruments=["vibraphone"]), "禁用声音")
 
-    def test_params_events_whoosh_rejected(self):
+    def test_params_events_whoosh_warned(self):
+        self._expect_warned(
+            lambda f: f["shots"][0].update(params={"events": [{"at": 0.5, "type": "whoosh"}]}),
+            "禁用声音")
+
+    def test_unknown_event_type_warned_whitelist(self):
+        self._expect_warned(
+            lambda f: f["music"].update(events=[{"t": 1.0, "type": "laserZap"}]),
+            "不在白名单")
+
+    def test_sound_exception_declared_no_warning(self):
+        film = tt.valid_film()
+        film["music"].update(
+            foley=[{"t": 1.0, "type": "wind"}],
+            soundExceptions=[{"type": "wind", "reason": "海洋题材真实环境声"}])
+        with tempfile.TemporaryDirectory() as td:
+            proj = tt.write_project(Path(td), film)
+            result = cn.cmd_validate(proj)
+            self.assertTrue(result["ok"])
+            self.assertFalse(any("wind" in w for w in result["warnings"]),
+                             result["warnings"])
         self._expect_rejected(
-            lambda f: f["shots"][0].update(params={"events": [{"at": 0.5, "type": "whoosh"}]}))
-
-    def test_unknown_event_type_rejected_whitelist(self):
-        self._expect_rejected(
-            lambda f: f["music"].update(events=[{"t": 1.0, "type": "laserZap"}]))
+            lambda f: f["music"].update(soundExceptions=[{"type": "wind"}]))
 
     def test_counter_rattle_kept(self):
         film = tt.valid_film()

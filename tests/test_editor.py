@@ -152,25 +152,24 @@ class TestSaveRoundTrip(unittest.TestCase):
             film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
             self.assertEqual(film["captions"][0]["zh"], "{这条河}少了{三成水}")
 
-            # 无高亮保存被拒，film.json 不写、CHANGES 不刷新
-            before = (proj / "film.json").read_text(encoding="utf-8")
-            changes_before = (proj / "CHANGES.json").read_text(encoding="utf-8")
+            # 无高亮保存通过（有明确关键词才标，无高亮只警告不拦保存）
             data2 = json.loads((proj / ".editor" / "editor-data.json")
                                .read_text(encoding="utf-8"))
             bad = {k: copy.deepcopy(data2[k])
                    for k in ("meta", "shots", "captions", "theme", "cover")}
             bad["captions"][0]["zh"] = "这条河，少了三成水"
-            with self.assertRaises(ValueError) as cm:
-                editor.apply_save(proj, SKILL, {"project": bad})
-            self.assertIn("无关键词高亮", str(cm.exception))
-            self.assertEqual((proj / "film.json").read_text(encoding="utf-8"), before)
-            self.assertEqual((proj / "CHANGES.json").read_text(encoding="utf-8"),
-                             changes_before)
+            editor.apply_save(proj, SKILL, {"project": bad})
+            film = json.loads((proj / "film.json").read_text(encoding="utf-8"))
+            self.assertEqual(film["captions"][0]["zh"], "这条河，少了三成水")
 
-            # 主题缺字段同样被拒
-            bad2 = copy.deepcopy(bad)
+            # 主题缺字段仍被拒
+            data3 = json.loads((proj / ".editor" / "editor-data.json")
+                               .read_text(encoding="utf-8"))
+            bad2 = {k: copy.deepcopy(data3[k])
+                    for k in ("meta", "shots", "captions", "theme", "cover")}
             bad2["captions"][0]["zh"] = "{这条河}少了{三成水}"
             del bad2["theme"]["caption"]["enSize"]
+            before = (proj / "film.json").read_text(encoding="utf-8")
             with self.assertRaises(ValueError):
                 editor.apply_save(proj, SKILL, {"project": bad2})
             self.assertEqual((proj / "film.json").read_text(encoding="utf-8"), before)

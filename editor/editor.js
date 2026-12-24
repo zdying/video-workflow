@@ -395,7 +395,7 @@ function voiceHTML() {
       <select data-voice-field="voice">${VOICE_OPTIONS.map(([v, label]) =>
         `<option value="${v}" ${v === cfg.voice ? 'selected' : ''}>${label}</option>`).join('')}
       </select></div>
-    ${sliderRow('语速', 'voice:speed', cfg.speed, 1.1, 1.17, 0.01)}
+    ${sliderRow('语速', 'voice:speed', cfg.speed, 0.95, 1.25, 0.01)}
     ${sliderRow('普通句间隔最小（秒）', 'voice:pauseNormal:0', cfg.pauseNormal[0], pauseMin, pauseMax, 0.05)}
     ${sliderRow('普通句间隔最大（秒）', 'voice:pauseNormal:1', cfg.pauseNormal[1], pauseMin, pauseMax, 0.05)}
     ${sliderRow('段落转折间隔最小（秒）', 'voice:pauseBeat:0', cfg.pauseBeat[0], pauseMin, pauseMax, 0.05)}

@@ -11,15 +11,15 @@
 
 工程目录至少含：
 
-- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,stage?,dur,fps,width,height,cover?}, script?:{titleZh,titleEn,bugZh,bugTopicZh,lines:[{id,zh,en}]}, visualPlan?:{groups:[{title,claim,visual,grade,route,planClips,planSeconds}]}, voice:{config?:{voice,speed,lang,pauseNormal:[min,max],pauseBeat:[min,max]},starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`（画幅与帧率数值见第 5 步「导出规格」）
+- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,stage?,dur,fps,width,height,cover?}, script?:{titleZh,titleEn,bugZh,bugTopicZh,lines:[{id,zh,en}]}, visualPlan?:{groups:[{title,claim,visual,grade,route,planClips,planSeconds}],approvedFootageRatio?}, voice:{config?:{voice,speed,lang,pauseNormal:[min,max],pauseBeat:[min,max]},starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`（画幅与帧率数值见第 5 步「导出规格」）
   - `theme`：主题配置整份副本。全局默认只在 `lib/packs.mjs`（包 `caption.params` + `THEME_COLORS`），模板不存副本；`cn.py new` 建片时整份复制进 `film.json`，渲染与校验只读片内副本、直接改副本；改全局默认改 packs，只影响以后新建的片。theme 必填且须完整：缺 theme、缺字段、类型错、未知字段 validate 均报错并说明补法（从 packs 默认整份复制），不做回退与合并补齐。
   - `meta.pack` 选风格包，非默认包须显式写；未知包报错。规范见 `docs/PACKS.md`。
   - `script` 文稿源数据（第 1 步起，编辑器文稿页可改/粘贴导入）：标题、角标栏目 `bugZh`、标题短名 `bugTopicZh`、逐行 `lines[{id,zh,en}]` 是源；字幕条 `captions` 由文稿行派生（`clause.line`=行 id），配音行 `audio/lines.json` 由文稿行派生（英文配音取 `en`、中文取 `zh`）。`meta.titleZh/titleEn/bugZh/bugTopicZh` 与 script 同步，编辑器保存时以 script 写回 meta。无 `script` 的旧工程照常校验渲染，编辑器只显示原有页签、不报错。
   - `voice.config` 配音选择 `{voice,speed,lang,pauseNormal,pauseBeat}`（编辑器配音页可改；音色/语速/语言生成配音时同步进 `audio/lines.json` 每行，两档停顿区间供 `cn.py voice` 拼接句间间隔；默认值单一来源 `tools/voice_config.py`，`cn.py new` 建片注入、编辑器默认显示与校验都读它，旧工程缺停顿字段按默认、保存写全，区间非法保存与生成都报错）；`meta.stage` 当前步号，决定编辑器页签解锁：有 script 即文稿/配音页可用，`stage>=4` 字幕/主题/封面/镜头页解锁，`stage<4` 后四页置灰标「第 4 步分镜起可用」；无 stage 的旧工程原有页签全可用。推进步骤时 Agent 更新 stage。
-  - `visualPlan` 素材规划（第 3 步下载前交用户审，规则与数值见第 3 步「相关性分级」）：按段落节拍分组，每组 `title/claim/visual` 说明论点与画面为什么成立，`grade` 为 A/B/C，`route` 为实拍/自绘示意/文件证据/混合，`planClips/planSeconds` 为本组计划下载支数与秒数。
-  - shot: `{id,a,b,type,grade?,sceneTag?,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）；`grade` 相关性等级与规划组同口径，C 级必填 `sceneTag` 同类标签。有 `visualPlan` 且 `meta.stage>=4` 时逐镜 `grade` 必填并校验 C 级上限；无规划/未标注的旧工程不追溯。切点 a/b 在半拍网格（数值见第 4 步「剪辑与节奏」）；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason` 且不超限额（见第 4 步）。
-  - caption: `{id,clause:{line,startWord,endWord},zh,en,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差超容差时 validate 报错，容差见包 `validation.limits`，不回写覆盖）。zh 按标点分语块、`{关键词}` 标高亮，语块数与高亮口径见第 1 步。纯文字拍写 `textOnly:true`（停留口径见第 4 步，时码由编译/校验处理，见 timeline 实现）。
-  - music: `{bpm, renderer:'original-synth'（默认）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}]}`（数值与禁令见 `steps/04-定调与分镜.md`「声音设计」）；foley/events 类型走白名单，禁令内类型硬报错。
+  - `visualPlan` 素材规划（第 3 步下载前交用户审，规则与数值见第 3 步「相关性分级」）：按段落节拍分组，每组 `title/claim/visual` 说明论点与画面为什么成立，`grade` 为 A/B/C，`route` 为实拍/自绘示意/文件证据/混合，`planClips/planSeconds` 为本组计划下载支数与秒数。`approvedFootageRatio`（可选）是素材规划审定时用户批准的该片相关实拍占比下限，写了校验按批准值硬拦、不写按包下限（数值与口径见第 3、4 步）；与还原旧片的 `meta.restoreExceptions` 不混用。
+  - shot: `{id,a,b,type,grade?,sceneTag?,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）；`grade` 相关性等级与规划组同口径，C 级必填 `sceneTag` 同类标签。有 `visualPlan` 且 `meta.stage>=4` 时逐镜 `grade` 必填并校验 C 级上限；无规划/未标注的旧工程不追溯。切点 a/b 参考网格随 `music.bpm` 推导、离格只警告（口径见第 4 步「剪辑与节奏」）；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason`（缺一硬报错，超参考限额只警告，见第 4 步）。
+  - caption: `{id,clause:{line,startWord,endWord},zh,en?,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差超容差时 validate 报错，容差见包 `validation.limits`，不回写覆盖）。zh 按标点分语块、`{关键词}` 标高亮（有明确关键词才标、可无，无高亮只警告），语块数与高亮口径见第 1 步。en 随配音语言：英文配音必填口播原句，中文配音可缺省。纯文字拍写 `textOnly:true`（停留口径见第 4 步，时码由编译/校验处理，见 timeline 实现）。
+  - music: `{bpm（单片可调，默认读包）, renderer:'original-synth'（默认）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}], soundExceptions?:[{type,reason}]}`（数值与口径见 `steps/04-定调与分镜.md`「声音设计」）；foley/events 白名单外与禁令内类型只警告，`soundExceptions` 声明例外免警告（格式非法报错）。
   - `blackFrames`/`flickerAllow`（可选）：`[{a,b,reason}]` 有意黑场/有意闪烁声明区间，`cn.py check` 逐帧纯黑与闪烁检测据此放行；格式非法 validate 硬报错。句间停顿见 `steps/02-配音.md`「停顿与时码」；`cn.py voice` 应用后写 `voice.pauseApplied`（含 baseStarts 与每处 gaps，幂等）。
 - `film.compiled.json`（编译产物勿手改）：validate 成功写出，captions 已编译 t0/t1 带 `_compiled`；失败删陈旧产物。`main.js` 只读此文件，不存在报错不回退；`?film=` 仅调试。
 - `audio/lines.json`：配音行 `[{id,voice,speed,text,asr?}]`（英文缺省音色/语速/语言见 `steps/02-配音.md`「音色与生成」）。
@@ -40,7 +40,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
   → film.compiled.json → main.js 只读 → lib 引擎 render(t)
 ```
 
-硬报错（退出码非零）：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、声音禁令、相关性等级/C 级上限/相关实拍占比/连续/单镜/静态/切点/重复超限、credit/source 缺失、params 素材缺失、字体缺字、关键词为 0、fit 低于下限、地图/文件缺底图/bbox、check issues（阈值见第 4、5 步）。封面由 `cn.py cover`/`render` 产三比例（文件名与裁切口径见第 5 步，裁切读 `meta.cover.ratios`、无则居中），规则见第 4 步「首页即封面」，走同一 validate 前置。
+硬报错（退出码非零）只留机器能核且真有害的：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、相关性等级完整性、C 级氛围占比上限、相关实拍占比下限（包下限或 `approvedFootageRatio` 批准值）、同素材重叠源时间段、credit/source 缺失（公有领域同来源已署名可省）、params 素材缺失、字体缺字、fit 低于下限、英文配音 en 缺失、地图/文件缺底图/bbox、check issues（阈值见第 4、5 步）。风格配额只警告不拦（单镜/静态/切点网格/示意连续/同素材处数/C 同类/客串超额/无高亮/停留不足/声音禁令与白名单外/署名偏长），警告进 validate 报告，交审报分布。封面由 `cn.py cover`/`render` 产三比例（文件名与裁切口径见第 5 步，裁切读 `meta.cover.ratios`、无则居中），规则见第 4 步「首页即封面」，走同一 validate 前置。
 
 已知未闭环（不假装）：直调底层渲染、工程 `mix.py`、`ffmpeg` 无校验钩子，须走 `cn.py`；低清响度门、中文片英文锚词检查跳过。
 
@@ -98,7 +98,9 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 | `film.blackFrames` / `film.flickerAllow` | 声明有意黑场 / 有意强闪区间，check/flicker 放行该区间 | 确有意为之时声明区间 |
 | `captions[].dwellException` | 短分句停留不足的编译留痕，审计据此放行 | 只由时码编译写入，不手写 |
 | `params.hookEnExclusive:true` | custom 钩子镜声明英文行与字幕互斥 | custom 钩子镜 |
-| `params.guest:true` + `params.guestReason` | 借用客串效果并写理由（上限见第 4 步） | 客串效果镜，两字段缺一报错 |
+| `params.guest:true` + `params.guestReason` | 借用客串效果并写理由（参考上限见第 4 步，超限警告） | 客串效果镜，两字段缺一报错 |
+| `film.visualPlan.approvedFootageRatio` | 素材规划审定时用户批准的该片相关实拍占比下限，校验按批准值硬拦 | 规划表预计达不到包下限且用户已批准时写 |
+| `music.soundExceptions:[{type,reason}]` | 声明有意使用的禁令内/白名单外声音，免警告 | 确有意为之时声明，格式非法报错 |
 | `music.samplerApproved:true` | 采样配乐经用户确认 | 用户确认后才写 |
 | `meta.voicePlaceholder:true` | 占位配音标记；validate/render/交付一律硬报错 | 仅占位阶段，交付前必须删 |
 | `params.sourceTag:false` | 不画左上来源标签（`source` 数据仍必填校验） | 首页等来源只留署名一处时 |

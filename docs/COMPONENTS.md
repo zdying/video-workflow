@@ -30,14 +30,14 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 - **照片/实拍**：调色见 `steps/03-素材.md`「画面可用性与预处理」；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。
 - **钩子**：字阶分明（kicker 小字 + 高亮块大数字 + 单位/主题词），整行等比适配不裁切。版式量全是镜头标量 params、编辑器可调：`kickerGap` 说明行基线到黄块顶距离、`blockPadX/blockPadRight` 黄块左右内边距、`unitGap` 单位间距、`unitInBlock:false` 单位移黄块外右侧、`subjectGap` 主题词间距；不写用引擎默认值，模板已带显式值。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
 - **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，读包 `grade.flash`）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
-- **封面**：`drawCover` 产出首页完成帧原帧，规则见第 4 步「首页即封面」。
+- **封面**：`drawCover` 产出首页原帧（有核心数字取滚动完成帧，无数字可取同镜不同时刻），规则见第 4 步「首页即封面」。
 - **角标**：栏目短名高亮块（`meta.bugZh`）+ 标题短名中文（`meta.bugTopicZh`，缺省 `meta.titleZh`），不加英文重复。
 
 字幕参数默认只在包 `caption.params`，建片整份复制进 `film.theme` 后以片内副本为准，数值见第 4 步「字幕参数」；阴影单层不叠绘，高亮字在高亮块内画墨色一遍不带阴影，高亮延后展开不与缩放叠闪。视觉参数由 `tests/visual.test.mjs` 锁定。
 
 ## lib/timeline.mjs（Node 纯逻辑）
 
-导出与接口形状见 `docs/CONTRACT.md`「共享库 API」；校验阈值由当前包 `validation.limits` 供，未知包/客串超额/原生效果异包使用均硬报错，错误指出哪一镜/哪条字幕、哪个字段、为什么。
+导出与接口形状见 `docs/CONTRACT.md`「共享库 API」；校验阈值由当前包 `validation.limits` 供；未知包/原生效果异包使用硬报错，客串超额等风格配额只警告，信息指出哪一镜/哪条字幕、哪个字段、为什么。
 
 ## 改共享库的规矩
 

@@ -33,8 +33,8 @@ random.seed(7)
 BANNED = {"whoosh", "ding", "bell", "chime", "glockenspiel", "vibraphone",
           "vibraphone_hard", "vibraphone_bowed", "tubular_bells", "hand_chimes",
           "celesta", "nepal_bells"}
-if BPM != 120:
-    sys.exit(f"mix.py: bpm 必须为 120（半拍切点网格），收到 {BPM}")
+if not (40 <= BPM <= 240):
+    sys.exit(f"mix.py: bpm 须在 40–240（默认 120，单片可调，切点网格随之推导），收到 {BPM}")
 RENDERER = MUSIC.get("renderer", "original-synth")
 if RENDERER not in ("original-synth", "sampler"):
     sys.exit(f'mix.py: music.renderer={RENDERER} 非法（默认 original-synth 合成配乐）')

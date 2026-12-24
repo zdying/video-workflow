@@ -53,8 +53,8 @@ const CONTRACT_SHOT_TYPES = [
 ];
 
 function validFilm() {
-  // 合法工程（fail-closed 口径）：实拍占比 6/12=50%、切点 0.5 网格、credit/source 齐、
-  // 字幕 clause 锚点（手写 t0/t1 只作编译缓存）、关键词至少一个可多个、en 必填、music 120 BPM。
+  // 合法工程：实拍占比 6/12=50%（硬下限）、切点在 120 BPM 参考网格、credit/source 齐、
+  // 字幕 clause 锚点（手写 t0/t1 只作编译缓存）、高亮可多个可无、英文配音 en 必填、music 默认 120 BPM。
   return {
     version: 1,
     theme: defaultTheme(PACKS['caption-news']),
@@ -148,7 +148,7 @@ test('hook 英文行与字幕卡同时出现报错（二选一）', { skip }, ()
   assert.equal(r.ok, true, `只保留一套英文行后不应报错：${errText(r)}`);
 });
 
-test('镜头超 6 秒报错', { skip }, () => {
+test('镜头超 6 秒只警告（文件/数据/标题类参考上限 10 秒）', { skip }, () => {
   const film = validFilm();
   film.shots = [
     { id: 's1', a: 0, b: 7, type: 'footage' },
@@ -156,7 +156,9 @@ test('镜头超 6 秒报错', { skip }, () => {
     { id: 's3', a: 12, b: 15, type: 'ledger' },
     { id: 's4', a: 15, b: 18, type: 'end' },
   ];
-  expectInvalid(film, /6|long|duration|时长|超|s1/i, '镜头超6秒');
+  const r = lib.validateFilm(film);
+  assert.match(r.warnings.join('\n'), /s1.*单镜参考上限 6s/, '超 6 秒应进 warnings');
+  assert.ok(!r.errors.join('\n').includes('单镜'), '超 6 秒不应硬拦');
 });
 
 test('未知镜头类型报错', { skip }, () => {
@@ -180,10 +182,17 @@ test('字幕多关键词高亮合法（可多个）', { skip }, () => {
   assert.deepEqual(lib.validateCaptionsAndTheme(film), []);
 });
 
-test('字幕时长 < 1.8 秒报错', { skip }, () => {
+test('字幕停留 < 1.8 秒只警告', { skip }, () => {
   const film = validFilm();
   film.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 1.5, zh: '月球的另一面，{从不朝向}地球', en: 'The far side never faces Earth.' };
-  expectInvalid(film, /1\.8|short|dwell|时长|停留|c1/i, '字幕时长过短');
+  const r = lib.validateFilm(film);
+  assert.equal(r.ok, true, errText(r));
+  assert.match(r.warnings.join('\n'), /c1.*停留.*参考 1\.8s/);
+  // captionTimingErrors 同口径：warnings sink 收到停留警告，errors 为空
+  const tw = [];
+  const errs = captionTimingErrors([film.captions[0]], { L01: WORDS.L01 }, { warnings: tw, noCaptionLines: ['L01'] });
+  assert.deepEqual(errs, []);
+  assert.match(tw.join('\n'), /停留/);
 });
 
 test('字幕 t1<=t0 与超出片长报错', { skip }, () => {
@@ -302,16 +311,18 @@ test('compileCaptions 接受words.json 元组格式（兼容性缺口）', { ski
   approx(caps[0].t1, 4.4, '元组格式 t1');
 });
 
-test('长句优先缩小保持一句一条：fit≥0.82 放行，超下限才拆句', { skip }, () => {
+test('长句优先缩小保持一句一条：fit≥0.82 放行，超下限报错且不命令拆句', { skip }, () => {
   const film = validFilm();
   // 17 字估算宽约 1530+间距，fit≈0.9 → 放行并警告注明缩小
   film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 5, zh: '太阳风把能量，{源源不断}送进磁层深处', en: 'The solar wind keeps pouring energy in' }];
   const r1 = lib.validateFilm(film);
-  assert.ok(!r1.errors.some(e => e.includes('c1') && e.includes('拆句')), `fit 内不应要求拆句：${JSON.stringify(r1.errors)}`);
-  // 24 字估算宽远超，fit<0.82 → 报错拆句
+  assert.ok(!r1.errors.some(e => e.includes('c1')), `fit 内不应报错：${JSON.stringify(r1.errors)}`);
+  // 24 字估算宽远超，fit<0.82 → 报错（一行放不下，保语义改法优先）
   film.captions = [{ id: 'c2', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 1, t1: 6, zh: '太阳风把能量源源不断，{送进}磁层深处并长期储存起来等待释放', en: 'x' }];
   const r2 = lib.validateFilm(film);
-  assert.ok(r2.errors.some(e => e.includes('c2') && e.includes('拆句')), `超下限应要求拆句：${JSON.stringify(r2.errors)}`);
+  assert.ok(r2.errors.some(e => e.includes('c2') && e.includes('一行放不下') && e.includes('保语义')),
+    `超下限应报错并给保语义改法：${JSON.stringify(r2.errors)}`);
+  assert.ok(!r2.errors.join('\n').includes('须拆句'), '报错文案不命令拆句');
 });
 
 test('字幕审计强制：无 clause 报错、提前量容差±0.15、手写时码受检', { skip }, () => {
@@ -351,7 +362,7 @@ test('探针 S1/S2：clause-only 无 words 编译抛错；无 clause 手写时�
   assert.throws(() => lib.compileCaptions(badLine, WORDS), /没有配音行/);
 });
 
-test('探针 S4：声音禁令进 validateFilm 主路径（foley/instruments/events/params.events）', { skip }, () => {
+test('探针 S4：声音禁令/白名单外只警告，声明例外免警告（foley/instruments/events/params.events）', { skip }, () => {
   for (const mutate of [
     f => { f.music.foley = [{ t: 1, type: 'whoosh' }]; },
     f => { f.music.foley = [{ t: 1, type: 'ding' }]; },
@@ -364,15 +375,27 @@ test('探针 S4：声音禁令进 validateFilm 主路径（foley/instruments/eve
     f => { f.music.foley = [{ t: 1, type: 'wind' }]; },
   ]) {
     const film = validFilm(); mutate(film);
-    assert.equal(lib.validateFilm(film).ok, false, JSON.stringify(film.music));
+    const r = lib.validateFilm(film);
+    assert.equal(r.ok, true, `声音口径不硬拦：${errText(r)}`);
+    assert.match(r.warnings.join('\n'), /禁用声音|不在白名单/, JSON.stringify(film.music));
   }
+  // 声明例外：海洋题材真实环境声写 music.soundExceptions 后免警告；格式非法仍报错
+  const declared = validFilm();
+  declared.music.foley = [{ t: 1, type: 'wind' }];
+  declared.music.soundExceptions = [{ type: 'wind', reason: '海洋题材真实环境声' }];
+  assert.ok(!lib.validateFilm(declared).warnings.join('\n').includes('wind'), '声明例外应免警告');
+  const badDecl = validFilm();
+  badDecl.music.soundExceptions = [{ type: 'wind' }];
+  expectInvalid(badDecl, /soundExceptions/, '例外声明缺 reason');
   // 滚轮声保留、白名单内拟音放行
   const ok = validFilm();
   ok.music.foley = [{ t: 1, type: 'rattle' }, { t: 2, type: 'counter' }, { t: 3, type: 'shutter' }];
   assert.equal(lib.validateFilm(ok).ok, true, errText(lib.validateFilm(ok)));
-  // bpm 非 120 报错
+  // BPM 单片可调：112 合法（切点网格随之推导，离格只警告）；非法值才报错
   const bpm = validFilm(); bpm.music.bpm = 112;
-  expectInvalid(bpm, /bpm/, 'bpm 112');
+  assert.equal(lib.validateFilm(bpm).ok, true, errText(lib.validateFilm(bpm)));
+  const bpmBad = validFilm(); bpmBad.music.bpm = 300;
+  expectInvalid(bpmBad, /bpm/, 'bpm 300 非法');
 });
 
 test('探针 S7：覆盖率/锚词文本/末条 t1 上限', { skip }, () => {
@@ -436,7 +459,23 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
     { id: 's5', a: 20, b: 25, type: 'custom', params: { kind: 'magnetosphere' } },
     { id: 's6', a: 25, b: 30, type: 'ledger', source: 'NASA' },
   ];
-  expectInvalid(diagram, /示意图.*连续|连续.*12/, 'custom 示意图连续超限');
+  const diagramR = lib.validateFilm(diagram);
+  assert.equal(diagramR.ok, true, errText(diagramR));
+  assert.match(diagramR.warnings.join('\n'), /示意图.*连续.*参考/, '示意连续超限只警告');
+  assert.ok(!diagramR.warnings.join('\n').includes('切动态实拍'), '警告不命令切实拍');
+  // 文件证据镜不计入示意连续：custom 5 + document 5 + custom 5 不触发 12s 警告
+  const evidence = validFilm();
+  evidence.meta.dur = 30;
+  evidence.shots = [
+    { id: 's1', a: 0, b: 5, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
+    { id: 's2', a: 5, b: 10, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
+    { id: 's3', a: 10, b: 15, type: 'footage', asset: 'assets/c', credit: 'NASA · 公共领域' },
+    { id: 's4', a: 15, b: 20, type: 'custom', params: { kind: 'solarWind' } },
+    { id: 's5', a: 20, b: 25, type: 'document', asset: 'assets/doc.jpg', credit: 'NASA · 公共领域', source: 'NASA' },
+    { id: 's6', a: 25, b: 30, type: 'custom', params: { kind: 'magnetosphere' } },
+  ];
+  assert.ok(!lib.validateFilm(evidence).warnings.join('\n').includes('示意图'),
+    '文件证据镜不计示意连续');
   // credit/source 缺失
   const noCredit = validFilm(); delete noCredit.shots[0].credit;
   expectInvalid(noCredit, /credit/, '缺 credit');
@@ -445,7 +484,15 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   const junkCredit = validFilm(); junkCredit.shots[0].credit = '示意图 · 本片绘制';
   expectInvalid(junkCredit, /无信息量/, '署名无信息量表述');
   const longCredit = validFilm(); longCredit.shots[0].credit = '这段素材由某机构在某年某月拍摄并授权本片在各平台使用 · CC BY 4.0 详细授权条款与使用范围说明见片尾来源行全文';
-  expectInvalid(longCredit, /credit.*过长/, '署名过长');
+  const longCreditR = lib.validateFilm(longCredit);
+  assert.equal(longCreditR.ok, true, errText(longCreditR));
+  assert.match(longCreditR.warnings.join('\n'), /credit.*偏长/, '署名超 48 字只警告，准确优先');
+  // 公有领域只首次上屏：重复署名警告；同来源后续镜省 credit 不报错
+  const pdRepeat = lib.validateFilm(validFilm());
+  assert.match(pdRepeat.warnings.join('\n'), /公有领域署名.*只首次上屏/);
+  const pdOmit = validFilm();
+  delete pdOmit.shots[1].credit; pdOmit.shots[1].source = 'NASA';
+  assert.equal(lib.validateFilm(pdOmit).ok, true, errText(lib.validateFilm(pdOmit)));
   const dupSource = validFilm(); dupSource.shots[3].credit = dupSource.shots[3].source;
   expectInvalid(dupSource, /重复同一来源/, 'source 与 credit 重复');
   const noSource = validFilm(); delete noSource.shots[3].source;
@@ -459,7 +506,9 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   })).concat([
     { id: 's7', a: 18, b: 24, type: 'ledger', source: 'NASA' },
   ]);
-  expectInvalid(dup, /使用 6 处/, '素材重复超 5 处');
+  const dupR = lib.validateFilm(dup);
+  assert.equal(dupR.ok, true, errText(dupR));
+  assert.match(dupR.warnings.join('\n'), /使用 6 处.*参考上限 5 处/, '同素材超 5 处只警告');
   // footage 复用同源时间段 / 未标源时间段
   const sameSeg = validFilm();
   sameSeg.shots[1].asset = 'assets/moon';
@@ -506,12 +555,26 @@ test('相关性分级：C 级上限/同类计数/相关实拍口径/等级完整
       { id: 'a1', a: 19, b: 24.5, type: 'ledger', grade: 'A', source: 'NASA' },
       { id: 'a2', a: 24.5, b: 30, type: 'ledger', grade: 'A', source: 'NASA' },
     ]);
-  expectInvalid(sameScene, /C 级氛围同类「城市全景」4 镜.*上限 3 镜/, '同类氛围超限');
-  // C 级不计相关实拍：总实拍 50% 但相关只有 25% 仍报错
+  const sameSceneR = lib.validateFilm(sameScene);
+  assert.equal(sameSceneR.ok, true, errText(sameSceneR));
+  assert.match(sameSceneR.warnings.join('\n'), /C 级氛围同类「城市全景」4 镜.*参考上限 3 镜/, '同类氛围超限只警告（C 总占比仍硬拦）');
+  // C 级不计相关实拍：总实拍 50% 但相关只有 25% 仍硬报错（防示意堆满/垫片）
   const padded = validFilm();
   padded.shots[0].grade = 'B';
   padded.shots[1].grade = 'C'; padded.shots[1].sceneTag = '通勤';
+  padded.shots[1].b = 5; padded.shots[2].a = 5; // C 占 2/12 未超 20% 硬上限，只查相关占比
   expectInvalid(padded, /相关动态实拍占比 25%/, 'C 级垫占比');
+  // 规划审定批准占比：approvedFootageRatio 优先于包下限，仍按批准值硬拦
+  const approved = structuredClone(padded);
+  approved.visualPlan = { ...plan, approvedFootageRatio: 0.2 };
+  assert.equal(lib.validateFilm(approved).ok, true, errText(lib.validateFilm(approved)));
+  assert.equal(lib.validateFilm(approved).stats.footageFloor, 0.2);
+  const approvedHigh = structuredClone(padded);
+  approvedHigh.visualPlan = { ...plan, approvedFootageRatio: 0.3 };
+  expectInvalid(approvedHigh, /规划审定批准下限 30%/, '低于批准占比仍硬拦');
+  const approvedBad = structuredClone(padded);
+  approvedBad.visualPlan = { ...plan, approvedFootageRatio: 1.5 };
+  expectInvalid(approvedBad, /approvedFootageRatio.*非法/, '批准占比非法');
   // 有 visualPlan 且 stage>=4：缺 grade / C 缺 sceneTag / 规划字段非法都报错
   const missing = structuredClone(ok); delete missing.shots[2].grade;
   expectInvalid(missing, /缺 grade/, '等级不齐全');
@@ -538,9 +601,14 @@ test('探针中等：空档/首末/单镜全类型/子镜 origin/切点网格/�
     { id: 's3', a: 12, b: 18, type: 'end' },
     // end 恰好 6s 放行；再拉长到 7s 必须报错（全类型）
   ];
-  assert.ok(!errText(lib.validateFilm(titleLong)).includes('单镜头上限'), '恰好 6s 应放行');
+  assert.ok(!lib.validateFilm(titleLong).warnings.join('\n').includes('单镜参考上限'), '恰好 6s 不警告');
+  // end 属标题类参考上限 10s：7s 不警告，11s 警告不硬拦
   titleLong.meta.dur = 19; titleLong.shots[2].b = 19;
-  expectInvalid(titleLong, /单镜头上限/, 'end 超 6s');
+  assert.ok(!lib.validateFilm(titleLong).warnings.join('\n').includes('单镜参考上限'), 'end 7s 在标题类上限内');
+  titleLong.meta.dur = 23; titleLong.shots[2].b = 23;
+  const titleR = lib.validateFilm(titleLong);
+  assert.equal(titleR.ok, true, errText(titleR));
+  assert.match(titleR.warnings.join('\n'), /单镜参考上限 10s/, 'end 11s 只警告');
   // a/b 子镜同 origin 连续合计 >6
   const sub = validFilm();
   sub.meta.dur = 18;
@@ -550,23 +618,42 @@ test('探针中等：空档/首末/单镜全类型/子镜 origin/切点网格/�
     { id: 's2', a: 8, b: 14, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
     { id: 's3', a: 14, b: 18, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
   ];
-  expectInvalid(sub, /同 origin/, '子镜合计超限');
-  // 切点不在 0.5 网格
+  const subR = lib.validateFilm(sub);
+  assert.match(subR.warnings.join('\n'), /同 origin.*子镜连续合计/, '子镜合计超参考只警告');
+  assert.ok(!subR.errors.join('\n').includes('同 origin'), '子镜合计不硬拦');
+  // 切点离参考网格只警告；网格随单片 BPM 推导（60 BPM 一拍 1s）
   const offGrid = validFilm(); offGrid.shots[0].b = 3.2; offGrid.shots[1].a = 3.2;
-  expectInvalid(offGrid, /切点网格/, '切点离格');
-  // 静态 photo >3s 无推镜
+  const offGridR = lib.validateFilm(offGrid);
+  assert.equal(offGridR.ok, true, errText(offGridR));
+  assert.match(offGridR.warnings.join('\n'), /120 BPM 切点参考网格/);
+  const slowBpm = validFilm(); slowBpm.music.bpm = 60;
+  slowBpm.shots[0].b = 3.2; slowBpm.shots[1].a = 3.2;
+  assert.match(lib.validateFilm(slowBpm).warnings.join('\n'), /60 BPM 切点参考网格（一拍 1s/);
+  const slowOnGrid = validFilm(); slowOnGrid.music.bpm = 60;
+  assert.ok(!lib.validateFilm(slowOnGrid).warnings.join('\n').includes('切点参考网格'),
+    '60 BPM 时 3s 切点在 1s 网格上不警告');
+  // 静态 photo >3s 无推镜只警告
   const still = validFilm(); delete still.shots[2].params; still.shots[2].b = 9.5; still.shots[3].a = 9.5; still.meta.dur = 12.5; still.shots[3].b = 12.5;
-  expectInvalid(still, /静态/, '静态短停超限');
+  const stillR = lib.validateFilm(still);
+  assert.match(stillR.warnings.join('\n'), /静态画面停留.*参考 3s/);
+  assert.ok(!stillR.errors.join('\n').includes('静态'), '静态停留不硬拦');
 });
 
-test('探针中等：关键词至少一个/en 必填/语块数/placeholder', { skip }, () => {
-  const noKw = validFilm(); noKw.captions[0].zh = '月球的另一面|从不朝向地球';
-  expectInvalid(noKw, /无关键词/, '0 关键词');
+test('探针中等：无高亮只警告/en 随配音语言/语块数/placeholder', { skip }, () => {
+  const noKw = validFilm(); noKw.captions[0].zh = '月球的另一面从不朝向地球';
+  const noKwR = lib.validateFilm(noKw);
+  assert.equal(noKwR.ok, true, errText(noKwR));
+  assert.match(noKwR.warnings.join('\n'), /无关键词高亮/);
+  assert.deepEqual(lib.validateCaptionsAndTheme(noKw), [], '编辑器保存不因无高亮拦截');
   const textOnly = validFilm();
   textOnly.captions[0] = { id: 'c1', textOnly: true, t0: 0.3, t1: 4.3, zh: '月球的另一面，从不朝向地球', en: 'The far side never faces Earth.' };
   assert.equal(lib.validateFilm(textOnly).ok, true, errText(lib.validateFilm(textOnly)));
   const noEn = validFilm(); delete noEn.captions[0].en;
-  expectInvalid(noEn, /en 缺失/, 'en 缺失');
+  expectInvalid(noEn, /en 缺失/, '英文配音 en 缺失');
+  const zhVoice = validFilm();
+  zhVoice.voice.config = { voice: 'zh-CN-XiaoxiaoNeural', speed: 1.0, lang: 'cmn' };
+  delete zhVoice.captions[0].en;
+  assert.equal(lib.validateFilm(zhVoice).ok, true, errText(lib.validateFilm(zhVoice)));
   const oneChunk = validFilm(); oneChunk.captions[0].zh = '月球的另一面{从不朝向}地球';
   assert.equal(lib.validateFilm(oneChunk).ok, true, errText(lib.validateFilm(oneChunk)));
   const fourChunks = validFilm(); fourChunks.captions[0].zh = '月球，另一面，{从不}朝向，地球';
@@ -577,14 +664,14 @@ test('探针中等：关键词至少一个/en 必填/语块数/placeholder', { s
   expectInvalid(noStarts, /voice\.starts/, 'starts 缺失');
 });
 
-test('探针：fit 保守系数（估算刚过下限、留余量后不过 → 拆句）', { skip }, () => {
+test('探针：fit 保守系数（估算刚过下限、留余量后不过 → 一行放不下）', { skip }, () => {
   const film = validFilm();
   // 22 字：估算宽约 1990px，裸 fit≈0.84 过 0.82 下限；×1.08 保守系数后 fit≈0.78 不过
   film.captions = [{ id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 },
     zh: '太阳风把能量源源不断地送进，{磁层最深处}等待释放', en: 'The solar wind keeps pouring in' }];
   const r = lib.validateFilm(film);
-  assert.ok(r.errors.some(e => e.includes('c1') && e.includes('拆句')),
-    `保守估算应要求拆句：${JSON.stringify(r.errors)}`);
+  assert.ok(r.errors.some(e => e.includes('c1') && e.includes('一行放不下')),
+    `保守估算应报错：${JSON.stringify(r.errors)}`);
 });
 
 test('探针 S9：直接调 core/render/video.mjs 被校验钩子拦下', { skip }, async () => {
@@ -681,10 +768,11 @@ test('卫星素材复用：同素材不同期不计、同一期重复仍计上�
       credit: '示例影像 · 公共领域',
       params: { effect: 'E06', date, scaleKm: 100, scalePx: 240 },
     }));
-    return errText(lib.validateFilm(film));
+    const r = lib.validateFilm(film);
+    return r.errors.join('\n') + '\n' + r.warnings.join('\n');
   };
-  assert.ok(!mk(['2000', '2006', '2014']).includes('超过上限'), '不同期不应计复用');
-  assert.ok(mk(['2014', '2014', '2014', '2014', '2014', '2014']).includes('超过上限'), '同一期重复应计复用');
+  assert.ok(!mk(['2000', '2006', '2014']).includes('参考上限'), '不同期不应计复用');
+  assert.ok(mk(['2014', '2014', '2014', '2014', '2014', '2014']).includes('参考上限'), '同一期重复应计复用并警告');
 });
 
 test('字幕分语块：按标点分，标点留在前一语块末尾', { skip }, () => {

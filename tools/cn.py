@@ -232,7 +232,7 @@ def atomic_write_json(p: Path, obj):
 
 # ---------------------------------------------------------------- 配音产物
 def load_lines(proj, step="voice"):
-    """audio/lines.json 必填；语速 1.1–1.17 硬校验（规范），id 唯一、text 非空。"""
+    """audio/lines.json 必填；语速 0.95–1.25 硬校验（默认 1.12，单片可调），id 唯一、text 非空。"""
     lines_p = proj / "audio/lines.json"
     if not lines_p.exists():
         raise StepError(step, f"找不到 {lines_p}（配音行必填，先写 lines.json 再跑 cn.py voice）")
@@ -253,8 +253,8 @@ def load_lines(proj, step="voice"):
             raise StepError(step, f"配音行 {l['id']} pauseBefore={l.get('pauseBefore')!r} 非法"
                             "（只许 'beat' 段落/转折长停顿或 'normal' 普通停顿）")
         sp = l.get("speed")
-        if not isinstance(sp, (int, float)) or not (1.1 <= sp <= 1.17):
-            raise StepError(step, f"配音行 {l['id']} 语速 speed={sp} 不在规范 1.1–1.17（lines.json 须显式写 speed）")
+        if not isinstance(sp, (int, float)) or not (0.95 <= sp <= 1.25):
+            raise StepError(step, f"配音行 {l['id']} 语速 speed={sp} 不在区间 0.95–1.25（lines.json 须显式写 speed）")
     return lines
 
 
@@ -455,9 +455,10 @@ def timeline_bridge(film, words, starts, lines=None):
         "catch(e){compileError=String(e.message||e);}"
         "const target=compiled?{...film,captions:compiled}:film;"
         "const v=validateFilm(target);"
-        "const timing=compiled?captionTimingErrors(compiled,{lines:words,starts},opts):[];"
+        "const timingWarnings=[];"
+        "const timing=compiled?captionTimingErrors(compiled,{lines:words,starts},{...opts,warnings:timingWarnings}):[];"
         "console.log(JSON.stringify({validate:v,compiledCaptions:compiled,"
-        "compileError,timingErrors:timing}));});"
+        "compileError,timingErrors:timing,timingWarnings}));});"
     )
     started = time.monotonic()
     r = subprocess.run(["node", "--input-type=module", "-e", script],
@@ -551,7 +552,7 @@ def cmd_validate(proj, film=None):
         errors.extend(bridge.get("timingErrors", []))
         errors.extend(check_assets_exist(proj, film))
         errors.extend(check_segments_manifest(proj, film))
-        warnings = list(result.get("warnings", []))
+        warnings = list(result.get("warnings", [])) + list(bridge.get("timingWarnings", []))
         compiled_caps = bridge.get("compiledCaptions")
         for cap in compiled_caps or []:
             if cap.get("dwellException"):
@@ -2184,7 +2185,9 @@ def load_segments_manifest(proj, manifest=None, step="segments", require_nonempt
     max_asset_uses = pack_validation_limits(proj, step)["maxAssetUses"]
     for source_rel, segs in by_source.items():
         if len(segs) > max_asset_uses:
-            raise StepError(step, f"同一素材源 {source_rel} 使用 {len(segs)} 处，超过上限 {max_asset_uses} 处")
+            # 处数是风格参考只警告（validate 同口径）；源时间段重叠仍硬拦（见下）
+            log(step, f"warning: 同一素材源 {source_rel} 使用 {len(segs)} 处，超过参考上限 "
+                      f"{max_asset_uses} 处，交审时确认每次叙事功能不同")
         ordered = sorted(segs, key=lambda s: s["in"])
         for prev, cur in zip(ordered, ordered[1:]):
             if cur["in"] < prev["source_end"] - 1e-6:

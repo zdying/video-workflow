@@ -671,8 +671,8 @@ def validate_script_voice(edited):
                 errors.append(f"配音音色不在清单内：{cfg.get('voice')!r}"
                               f"（可选 {'/'.join(VOICE_OPTIONS)}）")
             speed = cfg.get("speed")
-            if not isinstance(speed, (int, float)) or not (1.1 <= speed <= 1.17):
-                errors.append(f"配音语速须在规范区间 1.1–1.17，实际 {speed!r}")
+            if not isinstance(speed, (int, float)) or not (0.95 <= speed <= 1.25):
+                errors.append(f"配音语速须在区间 0.95–1.25，实际 {speed!r}")
             if cfg.get("lang") not in VOICE_LANGS:
                 errors.append(f"配音语言只许 {'/'.join(VOICE_LANGS)}，实际 {cfg.get('lang')!r}")
             errors.extend(pause_range_errors(cfg))

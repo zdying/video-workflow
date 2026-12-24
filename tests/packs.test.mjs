@@ -44,7 +44,7 @@ test('登记表完整性：每个镜头类型都有登记条目', () => {
 const guestEffect = { id: 'GUEST1', nameZh: '客串示例', compat: 'guest', shotTypes: [] };
 const guestShot = id => ({ id, a: 0, b: 2, type: 'photo', params: { effect: 'GUEST1', guest: true, guestReason: '档案段落插入' } });
 
-test('客串效果：未声明报错，声明后计入限额，超额报错', () => {
+test('客串效果：未声明/无理由报错，声明后计入计数，超额只警告', () => {
   const pack = PACKS['caption-news'];
   const effects = [...EFFECTS, guestEffect];
   const undeclared = [{ id: 's1', a: 0, b: 2, type: 'photo', params: { effect: 'GUEST1' } }];
@@ -53,7 +53,9 @@ test('客串效果：未声明报错，声明后计入限额，超额报错', ()
   assert.match(checkEffectCompat(noReason, pack, effects).join('\n'), /guestReason/);
   assert.deepEqual(checkEffectCompat([guestShot('s1'), guestShot('s2')], pack, effects), []);
   const over = [guestShot('s1'), guestShot('s2'), guestShot('s3')];
-  assert.match(checkEffectCompat(over, pack, effects).join('\n'), /超过 caption-news 包客串限额 2 镜/);
+  const warnings = [];
+  assert.deepEqual(checkEffectCompat(over, pack, effects, warnings), [], '超额不进 errors');
+  assert.match(warnings.join('\n'), /超过 caption-news 包客串参考限额 2 镜/);
 });
 
 test('原生效果：所属包与继承变体包可用，异包报错；未登记效果报错', () => {
@@ -94,14 +96,15 @@ test('validateFilm：未知包硬报错，stats.pack 记当前包', () => {
   assert.equal(dflt.stats.pack, 'caption-news');
 });
 
-test('validateFilm：客串超额进主路径报错', () => {
+test('validateFilm：客串超额进主路径只警告（guestReason 缺失仍硬拦）', () => {
   const shots = [1, 2, 3].map(i => ({
     id: `s${i}`, a: (i - 1) * 2, b: i * 2, type: 'footage',
     asset: `assets/a${i}`, credit: '示例 · 公共领域',
     params: { effect: 'GUEST1', guest: true, guestReason: '档案段落插入', srcRange: [i * 10, i * 10 + 2] },
   }));
   const r = validateFilm(minimalFilm({}, shots), { effects: [...EFFECTS, guestEffect] });
-  assert.match(r.errors.join('\n'), /客串限额/);
+  assert.ok(!r.errors.join('\n').includes('客串'), `超额不应硬拦：${r.errors.join('\n')}`);
+  assert.match(r.warnings.join('\n'), /客串参考限额/);
 });
 
 test('validateFilm：转场不在包转场集报错', () => {
