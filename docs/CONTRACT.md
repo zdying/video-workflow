@@ -60,9 +60,9 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
 - 渲染复用 core/render，路径以技能目录为 LIB；正式流程只走 cn.py。
 
-## 编辑器（按需交付，与 Agent 无关）
+## 编辑器（用户要求才启动，与 Agent 无关）
 
-编辑器第 1 步起可用、按需交付：用户要改文稿/选配音（文稿/配音页）、改分镜或改成片时再发，不强制随每步交付物同消息发，不拖慢主线；用户已在用编辑器时发最新版。页签按阶段解锁（见上 `meta.stage` 口径）。两条渠道等价、共用同一份工程数据与 `CHANGES.json` 格式：默认路径是本地运行，`cn.py editor <工程目录> [--port N]`（默认 8765）启动本地服务交地址，保存写回 `film.json` 并生成变更清单，任何 Agent 本地跑技能都完整支持、不依赖 Muse。仅在 Muse 环境（手机/云端，本机地址够不着）时，用可选的 `cn.py editor-pack <工程目录>` 打包、把当前工程装进「字幕新闻编辑器」空间发卡片；`editor-pack` 不进核心流程、不是本地使用的前置。禁止发 `127.0.0.1` 本机地址给手机。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走低清代理帧；改文稿（标题/角标/逐行中英文/整篇粘贴导入拆行）、配音选择（音色清单/语速/语言/普通句与段落转折停顿区间，本地版可生成一句试听）、字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
+编辑器默认不启动，用户明确要求微调（改文稿/选配音/改分镜/改成片）才启动，不随每步交付物同消息发、不拖慢主线；用户已在用编辑器时发最新版。页签按阶段解锁（见上 `meta.stage` 口径）。两条渠道等价、共用同一份工程数据与 `CHANGES.json` 格式：默认路径是本地运行，`cn.py editor <工程目录> [--port N]`（默认 8765）启动本地服务交地址，保存写回 `film.json` 并生成变更清单，任何 Agent 本地跑技能都完整支持、不依赖 Muse。仅在 Muse 环境（手机/云端，本机地址够不着）时，用可选的 `cn.py editor-pack <工程目录>` 打包、把当前工程装进「字幕新闻编辑器」空间发卡片；`editor-pack` 不进核心流程、不是本地使用的前置。禁止发 `127.0.0.1` 本机地址给手机。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走低清代理帧；改文稿（标题/角标/逐行中英文/整篇粘贴导入拆行）、配音选择（音色清单/语速/语言/普通句与段落转折停顿区间，本地版可生成一句试听）、字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
 
 - 准备产物在 `<工程>/.editor/`：`proxy/` 代理帧（同目录结构同文件名，已有跳过）、`mix.mp3`（混音压缩）、`editor-data.json`（编辑器数据与保存基线）。可选的 `cn.py editor-pack`（仅 Muse 渠道）另产 `.editor/space-pack/` 空间装载包：`project.json`（stage/script/visualPlan/voiceConfig/meta/shots 带 grade 与 sceneTag/captions 带时码/theme/cover，空间装载后同样能改文稿选配音）、`proxy/` 代理帧图集、`mix.mp3`（有混音才有）、`fonts/` 工程字体、`custom.js`（有才有）、`manifest.json`（片名/镜数/时长/生成时间与文件清单）；已有文件增量跳过。纯静态托管（无保存接口）时编辑器保存改为下载 `CHANGES.json` + `film.json`，由 Agent 写回。
 - `editor-data.json`：`{version, projectName, stage, script（可为 null）, visualPlan（可为 null）, voiceConfig（可为 null，含停顿区间）, voiceDefaults, voicePauseBounds, meta, shots（grade/sceneTag 随镜）, captions（带 t0/t1，zh 不带竖线）, theme（工程 `film.json` 的整份副本，缺 theme 报错）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
@@ -113,27 +113,3 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 | `params.srcRange:[起,止]` / `srcIn`+`srcOut` | 标明该镜用源素材哪一段，同素材复用须各段不同且换裁切构图 | 同素材多镜复用时必填 |
 | `params.compositionKey` / segments `composition` | 构图标识，同构图全片最多 1 次，重复硬拦；segments 每段必填并与对应镜头 compositionKey 同值对账 | 主体影像镜与文件证据镜必填（新工程） |
 
-## 用量统计
-
-用量统计是平台适配项，不改变制作流程：开工记时刻与会话标识，定稿时汇总主+子 Agent 实际输入/输出用量与耗时；换会话交接单带标识与累计数。无逐调用实际记录时明说无法统计，不估算冒充。
-
-Muse 环境用 `muse.db` 查询。先按其规则读 schema、querying 与相关表说明，再以本片 `chat_id` 查 `agent.agents.root_session_id` 下的主 Agent，子 Agent 按 `parent_agent_id` 关联到主 Agent 一并汇总（子 Agent 的 `root_session_id` 不是本片会话，只查 root 会漏算），关联 `agent.agent_message_token_usage`。不要用 `agent.token_usage` 代替消息级记录，也不要用上下文估计快照。
-
-```sql
-SELECT a.agent_id, a.kind, a.depth,
-       count(u.message_id) AS message_rows,
-       coalesce(sum(u.input_tokens), 0) AS input_tokens,
-       coalesce(sum(u.output_tokens), 0) AS output_tokens
-FROM agent.agents a
-LEFT JOIN agent.agent_message_token_usage u ON u.agent_id = a.agent_id
-WHERE a.root_session_id = '<chat_id>'
-GROUP BY a.agent_id, a.kind, a.depth
-ORDER BY a.depth, a.agent_id
-LIMIT 100
-```
-
-其他 Agent 平台使用其自身的实际用量记录；没有等价记录时只记耗时并注明用量不可得，不要求实现 Muse 的表结构。
-
-## 测试
-
-- `node --test tests/packs.test.mjs tests/effects.test.mjs tests/visual.test.mjs tests/timeline.test.mjs` 与 `python3 -m unittest discover -s tests -p 'test_*.py'` 均可跑；无网络、无大模型依赖的测试必须全过；需素材/模型的回归单独标记并说明（`tests/README.md`）。

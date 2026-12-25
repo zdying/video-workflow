@@ -200,16 +200,14 @@ class TestDocsPipeline(unittest.TestCase):
             self.assertNotIn("关键词黄块", text)
             self.assertIn("高亮块（颜色读包", text)
 
-    def test_usage_accounting_has_generic_rule_and_muse_adapter(self):
+    def test_editor_only_on_user_request_and_no_usage_accounting(self):
         skill = SKILL.read_text(encoding="utf-8")
         contract = (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
-        self.assertIn("平台有逐调用记录才统计", skill)
-        self.assertIn("不用上下文估算", skill)
-        self.assertIn("`docs/CONTRACT.md`「用量统计」", skill)
-        self.assertIn("agent.agent_message_token_usage", contract)
-        self.assertIn("agent.agents.root_session_id", contract)
-        self.assertIn("不要用 `agent.token_usage`", contract)
-        self.assertIn("其他 Agent 平台使用其自身的实际用量记录", contract)
+        self.assertIn("编辑器默认不启动，用户明确要求微调才启动", skill)
+        self.assertIn("## 编辑器（用户要求才启动", contract)
+        for text in (skill, contract):
+            self.assertNotIn("用量统计", text)
+            self.assertNotIn("agent.agent_message_token_usage", text)
 
     def test_skill_size_is_two_to_three_kb(self):
         size = len(SKILL.read_bytes())
