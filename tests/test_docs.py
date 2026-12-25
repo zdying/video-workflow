@@ -87,7 +87,8 @@ class TestDocsPipeline(unittest.TestCase):
 
     def test_pipeline_shape(self):
         skill = SKILL.read_text(encoding="utf-8")
-        self.assertIn("第 2、3 步在文稿定稿后并行", skill)
+        self.assertIn("第 2 步配音先行拿到真实逐句时长", skill)
+        self.assertIn("配音与规划表同一次交审", skill)
         self.assertIn("定调并入第 4 步", skill)
         self.assertIn("不做截段样片", skill)
         render = STEPS[4].read_text(encoding="utf-8")
@@ -181,7 +182,7 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertIn("A/B/C 时长与占比", storyboard)
         self.assertIn("逐镜过删除测试", storyboard)
         skill = SKILL.read_text(encoding="utf-8")
-        self.assertIn("审规划后下载", skill)
+        self.assertIn("确认后下载", skill)
         self.assertIn("中文 900、英文 500", storyboard)
         # 矛盾防回潮：定位、权利、文件版式、角标、包枚举、高亮块
         skill = SKILL.read_text(encoding="utf-8")
