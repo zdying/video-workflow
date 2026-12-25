@@ -1040,7 +1040,8 @@ def _hash_path_into(h, p: Path):
 
 def fingerprint(proj, film, a, b):
     """分段缓存指纹：镜头/编译字幕/meta/theme + params 素材（含帧序列文件清单）+
-    fonts + main/custom/index + lib/caption-news.js + lib/timeline.mjs + lib/packs.mjs + lib/effects.mjs。
+    fonts + main/custom/index + lib/caption-news.js + lib/timeline.mjs + lib/packs.mjs + lib/effects.mjs
+    + core/render/native.mjs + core/render/video.mjs（编码参数变不命中旧段）。
     换帧/换字体/换校验库都不会命中旧画面。帧序列用文件名+大小+mtime 入指纹
     （全量内容哈希对长帧序列太贵；单文件素材 ≤64MB 用内容哈希）。"""
     h = hashlib.sha256()
@@ -1070,7 +1071,8 @@ def fingerprint(proj, film, a, b):
             if f.is_file():
                 h.update(f.name.encode())
                 h.update(hashlib.sha256(f.read_bytes()).digest())
-    for lib_rel in ("lib/caption-news.js", "lib/timeline.mjs", "lib/packs.mjs", "lib/effects.mjs"):
+    for lib_rel in ("lib/caption-news.js", "lib/timeline.mjs", "lib/packs.mjs", "lib/effects.mjs",
+                    "core/render/native.mjs", "core/render/video.mjs"):
         p = SKILL / lib_rel
         if p.exists():
             h.update(hashlib.sha256(p.read_bytes()).digest())
