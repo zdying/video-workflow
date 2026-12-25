@@ -44,10 +44,13 @@ storyboard/cover/srt 全部硬报错；删 words.json 绕不过审计。没有�
 
 路径以技能目录为根（本文件上两级），不依赖技能外目录。
 环境变量: CN_SKILL 覆盖技能目录; CN_PY 指定带 numpy/soundfile 的 python（配音/混音用）;
-          WORKERS 渲染并行数（默认 1，本机实测 2+ 会丢素材帧；强机可调高）。
+          CN_RENDERER=native|chrome 选渲染器（默认原生画布，Chrome 保留回退；
+          原生依赖未装时自动用 Chrome 并明说）;
+          CN_WORKERS/WORKERS 渲染并行数（原生默认按有效核数与可用内存自动定、
+          上限 4；Chrome 默认 1，多浏览器在本机实测会丢素材帧）。
 失败时非零退出并说明哪一步失败。
 """
-import argparse, contextlib, copy, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, contextlib, copy, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
 import urllib.parse, urllib.request, wave
 from pathlib import Path
 
@@ -1074,14 +1077,83 @@ def fingerprint(proj, film, a, b):
     return h.hexdigest()[:16]
 
 
-def render_range(proj, film, a, b, out_mp4, step, size=None):
-    """渲染 [a,b) 秒画面（无声）到 out_mp4。页面契约：?t0=&t1= 分段 +
-    ?film=film.compiled.json 编译后 film。"""
-    require_core(step, "video.mjs")
+_RENDERER = None
+
+
+def renderer(step="render"):
+    """渲染器选择：默认原生画布（native.mjs），Chrome（video.mjs）保留回退。
+    CN_RENDERER=native|chrome 显式指定；原生依赖未装时自动用 Chrome 并明说，
+    不静默切换。结果缓存，整个命令只判定一次。"""
+    global _RENDERER
+    if _RENDERER:
+        return _RENDERER
+    want = (os.environ.get("CN_RENDERER") or "").strip().lower()
+    if want and want not in ("native", "chrome"):
+        raise StepError(step, f"CN_RENDERER={want} 不认识，只支持 native|chrome")
+    native_ready = (SKILL / "node_modules/@napi-rs/canvas").exists()
+    if want == "native" and not native_ready:
+        raise StepError(step, "CN_RENDERER=native 但 @napi-rs/canvas 未安装："
+                              f"先跑 sh {SKILL}/scripts/setup.sh deps")
+    if want:
+        _RENDERER = want
+    elif native_ready:
+        _RENDERER = "native"
+    else:
+        _RENDERER = "chrome"
+        log(step, "原生渲染依赖 @napi-rs/canvas 未安装，本次用 Chrome 渲染"
+                  f"（装依赖：sh {SKILL}/scripts/setup.sh deps）")
+    return _RENDERER
+
+
+def render_workers(step="render"):
+    """并行数：CN_WORKERS/WORKERS 显式指定优先。原生默认自动：每个进程
+    含画布光栅化 + x264 编码，约占 2 核、峰值约 0.75GB，按有效核数（cgroup
+    配额/亲和性/总核数取最小可知值）与可用内存定，上限 4。Chrome 多浏览器
+    在小机器实测丢素材帧，默认 1，只认显式指定。"""
+    env = os.environ.get("CN_WORKERS") or os.environ.get("WORKERS")
+    if env:
+        try:
+            w = int(env)
+        except ValueError:
+            raise StepError(step, f"并行数 {env!r} 不是整数")
+        if w < 1:
+            raise StepError(step, f"并行数须 ≥1（收到 {w}）")
+        return w
+    if renderer(step) != "native":
+        return 1
+    eff = None
+    try:  # cgroup v2 配额：cpu.max = "quota period" 或 "max period"
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota != "max":
+            eff = int(quota) / int(period)
+    except Exception:
+        pass
+    try:
+        aff = len(os.sched_getaffinity(0))
+        eff = aff if eff is None else min(eff, aff)
+    except Exception:
+        eff = eff or (os.cpu_count() or 1)
+    w = max(1, min(4, int(eff // 2)))
+    try:  # 内存护栏：每进程峰值约 0.75GB（Node 约 0.45 + ffmpeg 约 0.3）
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                avail_gb = int(line.split()[1]) / 1048576
+                w = max(1, min(w, int(avail_gb // 0.75)))
+                break
+    except Exception:
+        pass
+    return w
+
+
+def render_range(proj, film, a, b, out_mp4, step, size=None, workers=1):
+    """渲染 [a,b) 秒画面（无声）到 out_mp4。原生与 Chrome 同一参数契约：
+    --q t0/t1/film 分段。workers>1 只用于整片单区间（低清）时进程内分片；
+    分段渲染的并行在 cmd_render 段间做，每段 workers=1。"""
+    script = "native.mjs" if renderer(step) == "native" else "video.mjs"
+    require_core(step, script)
     fps = (film.get("meta") or {}).get("fps", 30)
-    workers = os.environ.get("WORKERS", "1")
     def _cmd(w):
-        c = ["node", SKILL / "core/render/video.mjs", proj, "--fps", fps,
+        c = ["node", SKILL / "core/render" / script, proj, "--fps", fps,
              "--workers", w,
              "--q", f"t0={a}&t1={b}&film={COMPILED_NAME}", "--out", out_mp4]
         if size: c += ["--size", size]
@@ -1089,11 +1161,11 @@ def render_range(proj, film, a, b, out_mp4, step, size=None):
     try:
         run(_cmd(workers), step, cwd=SKILL)
     except StepError:
-        # 多进程渲染在部分机器上浏览器崩溃（Target crashed）：自动降级单进程重试一次
-        if str(workers) == "1":
+        # 多进程在部分机器上崩溃/丢帧：自动降级单进程重试一次
+        if int(workers) == 1:
             raise
         log(step, f"渲染 workers={workers} 失败，自动降级 workers=1 重试")
-        run(_cmd("1"), step, cwd=SKILL)
+        run(_cmd(1), step, cwd=SKILL)
 
 
 def write_srt(proj, compiled_film, dest):
@@ -1212,19 +1284,40 @@ def cmd_render(proj, low=False):
         ranges = [(float(s["a"]), float(s["b"])) for s in film.get("shots", [])]
         if not ranges:
             raise StepError(step, "shots 为空")
-    segs = []
-    for a, b in ranges:  # 每段渲染子步骤计时（缓存命中也记）
+    # 分段缓存按渲染器分开：两版像素有细微差，不在一支片里混段
+    rtag = renderer(step)
+    workers = render_workers(step)
+    log(step, f"渲染器 {rtag}，并行 {workers}")
+    segs = [None] * len(ranges)
+    todo = []
+    for i, (a, b) in enumerate(ranges):
         fp = fingerprint(proj, compiled, a, b)
-        seg = cache / f"seg-{a:.2f}-{b:.2f}-{'640x360' if low else 'full'}-{fp}.mp4"
+        seg = cache / f"seg-{a:.2f}-{b:.2f}-{'640x360' if low else 'full'}-{rtag}-{fp}.mp4"
+        segs[i] = seg
         if seg.exists() and seg.stat().st_size > 0:
             log(step, f"缓存命中 {a:.2f}-{b:.2f}s ({fp})")
         else:
-            tmp = cache / f".tmp-{fp}.mp4"
-            with timing_step(f"{step}:segment {a:.2f}-{b:.2f}s"):
-                render_range(proj, compiled, a, b, tmp, step, size="640x360" if low else None)
-            tmp.rename(seg)
-            log(step, f"已渲染 {a:.2f}-{b:.2f}s ({fp})")
-        segs.append(seg)
+            todo.append((a, b, fp, seg))
+
+    def _render_one(item):
+        a, b, fp, seg = item
+        tmp = cache / f".tmp-{a:.2f}-{b:.2f}-{fp}.mp4"
+        with timing_step(f"{step}:segment {a:.2f}-{b:.2f}s"):
+            # 低清是整片单区间：并行在渲染进程内分片；全清分段：段间并行
+            render_range(proj, compiled, a, b, tmp, step,
+                         size="640x360" if low else None,
+                         workers=workers if low else 1)
+        tmp.rename(seg)
+        log(step, f"已渲染 {a:.2f}-{b:.2f}s ({fp})")
+
+    if low or workers == 1 or len(todo) <= 1:
+        for item in todo:
+            _render_one(item)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_render_one, item) for item in todo]
+            for fut in concurrent.futures.as_completed(futures):
+                fut.result()  # 任一段失败整命令失败，已渲段留缓存可续跑
     stamp = time.strftime("%Y%m%d-%H%M%S")
     base = "low" if low else "film"
     video_mp4 = out / f".{base}-video-{stamp}.mp4"
@@ -1307,13 +1400,14 @@ def cmd_storyboard(proj):
     require_fonts(proj, "storyboard")
     require_page(proj, "storyboard")
     film = result["compiled_film"]
-    require_core("storyboard", "still.mjs")
+    still = "native-still.mjs" if renderer("storyboard") == "native" else "still.mjs"
+    require_core("storyboard", still)
     shots = film.get("shots", [])
     if not shots:
         raise StepError("storyboard", "shots 为空")
     out = proj / "out/storyboard"; out.mkdir(parents=True, exist_ok=True)
     mids = [f"{(s['a'] + s['b']) / 2:.2f}" for s in shots]
-    run(["node", SKILL / "core/render/still.mjs", proj, *mids,
+    run(["node", SKILL / "core/render" / still, proj, *mids,
          "--q", f"film={COMPILED_NAME}",
          "--prefix", "shot_", "--out", out], "storyboard", cwd=SKILL)
     imgs, labels = [], []
@@ -1431,10 +1525,11 @@ def cmd_cover(proj, at=None, out=None):
     require_fonts(proj, "cover")
     require_page(proj, "cover")
     film = result["compiled_film"]
-    require_core("cover", "still.mjs")
+    still = "native-still.mjs" if renderer("cover") == "native" else "still.mjs"
+    require_core("cover", still)
     t = cover_at(result["compiled_film"], at)
     outdir = proj / "out"; outdir.mkdir(exist_ok=True)
-    run(["node", SKILL / "core/render/still.mjs", proj, f"{t:.2f}",
+    run(["node", SKILL / "core/render" / still, proj, f"{t:.2f}",
          "--q", f"film={COMPILED_NAME}",
          "--prefix", "cover_", "--out", outdir], "cover", cwd=SKILL)
     frame = outdir / f"cover_{t:.2f}.jpg"

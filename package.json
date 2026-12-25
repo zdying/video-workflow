@@ -9,6 +9,7 @@
   },
   "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
-    "playwright-core": "^1.63.0"
+    "playwright-core": "^1.63.0",
+    "@napi-rs/canvas": "^1.2.1"
   }
 }

@@ -32,7 +32,7 @@ check() {
   else miss="$miss ffmpeg7+"; fi
   command -v uv >/dev/null 2>&1 || find_py >/dev/null || miss="$miss python3.11+(or uv)"
   [ -n "$miss" ] && echo "! missing system tools:$miss (install them yourself; this script does not install system software)"
-  core="✗"; [ -d node_modules/playwright-core ] && [ -x .venv/bin/python ] && core="✓"
+  core="✗"; [ -d node_modules/playwright-core ] && [ -d node_modules/@napi-rs/canvas ] && [ -x .venv/bin/python ] && core="✓"
   voice="✗"; [ -f core/tts/kokoro-v1.0.onnx ] && [ -f core/tts/voices-v1.0.bin ] && voice="✓"
   music_n=0; music_libs=""
   for l in freepats karoryfer salamander vcsl vsco2ce; do
@@ -53,7 +53,7 @@ deps() {
     *) echo "usage: sh scripts/setup.sh deps [voice] [music [freepats|karoryfer|salamander|vcsl|vsco2ce]]"; exit 1 ;;
   esac; done
   command -v npm >/dev/null 2>&1 || { echo "✗ npm not found: install Node 20+ first"; exit 1; }
-  [ -d node_modules/playwright-core ] || npm install --no-audit --no-fund --loglevel=error
+  [ -d node_modules/playwright-core ] && [ -d node_modules/@napi-rs/canvas ] || npm install --no-audit --no-fund --loglevel=error
   node node_modules/playwright-core/cli.js install chromium-headless-shell
   if [ ! -x .venv/bin/python ]; then
     if command -v uv >/dev/null 2>&1; then uv venv --quiet --python 3.12 .venv
