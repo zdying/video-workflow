@@ -1,5 +1,5 @@
 {
- "_comment": "字幕新闻工程数据（合法示范）：字幕只用 clause 锚点、无手写 t0/t1，时间由词级时码编译（cn.py validate 生成 film.compiled.json，main.js 只读编译产物）；半拍网格切点（数值见第 4 步）；示范短工程不代表实拍占比目标，规划目标与硬下限见第 3、4 步，数据卡/文件不连续超限；每镜 credit/source 齐全。素材路径为占位，换真实授权素材并在 SOURCES.md 登记。",
+ "_comment": "字幕新闻工程数据（合法示范）：字幕只用 clause 锚点、无手写 t0/t1，时间由词级时码编译（cn.py validate 生成 film.compiled.json，main.js 只读编译产物）；半拍网格切点（数值见第 4 步）；数据/示意半透明面板叠全幅实拍、实拍是主体，主体影像占比与硬下限见第 3、4 步；每镜 credit/source/compositionKey 齐全。素材路径为占位，换真实授权素材并在 SOURCES.md 登记。",
  "version": 1,
  "meta": {
   "_comment": "pack 选风格包：默认 caption-news（账本），不写即默认；aurora-night 变体包须显式选用。角标两段式：bugZh 栏目名黄块 + bugTopicZh 标题短名中文，不加英文。",
@@ -34,11 +34,11 @@
   ]
  },
  "visualPlan": {
-  "_comment": "第 3 步素材规划（按段落节拍组，不逐句）：规划表交用户确认后才批量下载。grade 相关性 A 证据文件数据/B 机制与具体任务/C 氛围通用场景；route 来源路线；planClips/planSeconds 为本组计划下载支数与秒数。分镜每镜 grade 与本表口径一致，C 级另写 sceneTag。",
+  "_comment": "第 3 步素材规划（按段落节拍组，不逐句）：规划表交用户确认后才批量下载。grade 相关性 A 证据文件数据/B 机制与具体任务/C 氛围通用场景；route 来源路线；planShots 计划镜头数、planCompositions 不同构图备量（至少镜头数+20%）、planClips/planSeconds 下载支数与秒数。分镜每镜 grade 与本表口径一致，C 级另写 sceneTag，主体影像镜写 compositionKey 且全片不重复。",
   "groups": [
-   {"title": "开场与河道", "claim": "这条河水量明显减少、河道变窄", "visual": "首页大数字落点后切具体河段实拍，数字与河道现状互相印证", "grade": "B", "route": "混合", "planClips": 2, "planSeconds": 12},
-   {"title": "水量账本", "claim": "入海水量由上游来水、沿途取水与蒸发共同决定", "visual": "数据账本逐项入账，机制与数字同屏", "grade": "A", "route": "自绘示意", "planClips": 0, "planSeconds": 0},
-   {"title": "路线与底线", "claim": "水沿途被截走，报告给出生态流量底线", "visual": "具体路线实拍承接过程，报告文件页承接底线证据，结论镜收束", "grade": "A", "route": "混合", "planClips": 2, "planSeconds": 12}
+   {"title": "开场与河道", "claim": "这条河水量明显减少、河道变窄", "visual": "首页大数字落点后切具体河段实拍，数字与河道现状互相印证", "grade": "B", "route": "混合", "planShots": 2, "planCompositions": 3, "planClips": 2, "planSeconds": 12},
+   {"title": "水量账本", "claim": "入海水量由上游来水、沿途取水与蒸发共同决定", "visual": "账本半透明面板叠河道实拍逐项入账，实拍始终是主体", "grade": "A", "route": "混合", "planShots": 1, "planCompositions": 2, "planClips": 1, "planSeconds": 6},
+   {"title": "路线与底线", "claim": "水沿途被截走，报告给出生态流量底线", "visual": "具体路线实拍承接过程，报告文件页承接底线证据，结论镜叠实拍收束", "grade": "A", "route": "混合", "planShots": 4, "planCompositions": 5, "planClips": 3, "planSeconds": 18}
   ]
  },
  "shots": [
@@ -53,6 +53,7 @@
    "credit": "视频 示例作者 · CC BY 4.0",
    "source": "示例数据 · 2026",
    "params": {
+    "compositionKey": "河道/航拍全景/居中",
     "value": 30,
     "unit": "%",
     "subject": "一年少了三成水",
@@ -83,6 +84,7 @@
    "credit": "视频 示例作者 · CC BY 4.0",
    "source": "示例地点 · 2026",
    "params": {
+    "compositionKey": "河道/水面中景/左裁",
     "frames": 105,
     "pattern": "frames/river/f_{i:03d}.jpg",
     "zoom": [
@@ -96,15 +98,19 @@
    }
   },
   {
-   "_comment": "ledger 数据卡：账本底、色义黄=要点/红=损失/灰=标签；source 必填。",
+   "_comment": "ledger 数据叠层：半透明面板叠全幅实拍（bgAsset/bgFrames 必填），色义黄=要点/红=损失/灰=标签；source 必填。",
    "id": "S03",
    "a": 6,
    "b": 8.5,
    "type": "ledger",
    "grade": "A",
-   "credit": "数据 示例报告 · 公开数据",
+   "credit": "视频 示例作者 · CC BY 4.0",
    "source": "示例报告 · 2026 · 第 3 页",
    "params": {
+    "compositionKey": "河道/堤岸近景/右裁叠账本",
+    "bgAsset": "frames/ledger-bg/f",
+    "bgFrames": 75,
+    "pattern": "frames/ledger-bg/f_{i:03d}.jpg",
     "titleZh": "水量账本",
     "titleEn": "Water ledger",
     "unit": "单位：亿立方米",
@@ -143,6 +149,7 @@
    "credit": "视频 示例作者 · CC BY 4.0",
    "source": "示例路线 · 2026",
    "params": {
+    "compositionKey": "路线/沿河跟拍/居中",
     "frames": 105,
     "pattern": "frames/route/f_{i:03d}.jpg",
     "zoom": [
@@ -166,6 +173,7 @@
    "credit": "文件 示例报告 · 公开数据",
    "source": "示例报告 · 第 5 页",
    "params": {
+    "compositionKey": "文件/报告页/高亮行",
     "marks": [
      {
       "x": 0.13,
@@ -193,6 +201,7 @@
    "credit": "视频 示例作者 · CC BY 4.0",
    "source": "示例地点 · 2026",
    "params": {
+    "compositionKey": "河口/远景/左裁",
     "frames": 60,
     "pattern": "frames/verdict/f_{i:03d}.jpg",
     "zoom": [
@@ -207,9 +216,13 @@
    "b": 18,
    "type": "end",
    "grade": "B",
-   "credit": "数据与素材见片尾来源行",
+   "credit": "视频 示例作者 · CC BY 4.0",
    "source": "示例报告 · 2026",
    "params": {
+    "compositionKey": "河口/黄昏全景/右裁叠片尾",
+    "bgAsset": "frames/end-bg/f",
+    "bgFrames": 45,
+    "pattern": "frames/end-bg/f_{i:03d}.jpg",
     "titleZh": "账算清了，水才留得住",
     "titleEn": "Count the water, keep the river",
     "signoff": "示例新闻 · EXAMPLE NEWS",

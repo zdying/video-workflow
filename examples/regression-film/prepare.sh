@@ -11,7 +11,7 @@ from PIL import Image
 here = pathlib.Path(sys.argv[1])
 src = Image.open(here / "assets/photo.jpg").convert("RGB")
 W, H = src.size
-for seq, n, x0, x1 in [("hook",90,0.0,0.06),("river",90,0.06,0.14),("route",105,0.14,0.24),("verdict",75,0.24,0.30)]:
+for seq, n, x0, x1 in [("hook",90,0.0,0.06),("river",90,0.06,0.14),("ledger-bg",75,0.30,0.38),("route",105,0.14,0.24),("verdict",75,0.24,0.30),("end-bg",45,0.38,0.44)]:
     out = here / "frames" / seq; out.mkdir(parents=True, exist_ok=True)
     cw = int(W * 0.82); ch = int(cw * 9 / 16)
     for i in range(n):

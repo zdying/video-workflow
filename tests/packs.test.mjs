@@ -141,7 +141,7 @@ function engineFilm(meta = {}) {
 test('引擎选包：默认 caption-news，meta.pack 选包，未知包/meta.look 抛错', () => {
   const dflt = createEngine(mockCanvas(), engineFilm(), { autoRedraw: false });
   assert.equal(dflt.pack, 'caption-news');
-  assert.equal(dflt.tokens.name, 'ledger');
+  assert.equal(dflt.tokens.name, 'overlay');
   const aurora = createEngine(mockCanvas(), engineFilm({ pack: 'aurora-night' }), { autoRedraw: false });
   assert.equal(aurora.pack, 'aurora-night');
   assert.equal(aurora.tokens.name, 'aurora-night');

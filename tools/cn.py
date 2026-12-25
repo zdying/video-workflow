@@ -2123,8 +2123,8 @@ PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 def load_segments_manifest(proj, manifest=None, step="segments", require_nonempty=False):
     """读并全量校验 segments.json；返回规范化清单。
 
-    每段必填 id/source/in/dur；可选 shot/range/forbidden/crop/out/speed/
-    upscaleLimit/note。source 与 out 必须是工程内相对路径，out 必须在
+    每段必填 id/source/in/dur/composition（构图标识）；可选 shot/range/
+    forbidden/crop/out/speed/upscaleLimit/note。source 与 out 必须是工程内相对路径，out 必须在
     frames/ 下。机器只校验清单自洽与硬上限，不替 AI 判断画面内容。
     """
     path = Path(manifest).expanduser() if manifest else proj / SEGMENTS_NAME
@@ -2255,6 +2255,12 @@ def load_segments_manifest(proj, manifest=None, step="segments", require_nonempt
             raise StepError(step, f"选段 out 重复: {out_rel}")
         seen_outs.add(out_rel)
 
+        composition = str(raw.get("composition") or "").strip()
+        if not composition:
+            raise StepError(
+                step, f"{label}.composition 缺失：每段必填构图标识"
+                      "（源段+裁切+主体角度，与 film.json params.compositionKey 同口径，"
+                      "同构图全片最多 1 次靠它查重）")
         seg = {
             "id": seg_id,
             "shot": str(raw.get("shot") or seg_id),
@@ -2271,6 +2277,7 @@ def load_segments_manifest(proj, manifest=None, step="segments", require_nonempt
             "out": out_rel,
             "upscale": upscale,
             "upscale_limit": float(upscale_limit),
+            "composition": composition,
             "expected_frames": int(round(dur_s * fps)),
             "note": str(raw.get("note") or ""),
         }
@@ -2290,6 +2297,24 @@ def load_segments_manifest(proj, manifest=None, step="segments", require_nonempt
                     step,
                     f"同一素材源 {source_rel} 的选段 {prev['id']} 与 {cur['id']} 时间重叠；"
                     "同源每次必须用不同时间段")
+        # 同源第二次必须换源段并换裁切构图：crop 完全相同视为同构图重复
+        for i, a in enumerate(segs):
+            for b in segs[i + 1:]:
+                if a["crop"] == b["crop"]:
+                    raise StepError(
+                        step,
+                        f"同一素材源 {source_rel} 的选段 {a['id']} 与 {b['id']} 裁切构图相同 {a['crop']}；"
+                        "同素材第二次必须换源段并换裁切构图（改 crop 并同步 composition 标识）")
+    # 同构图全片最多 1 次：composition 标识重复硬拦（与 film.json compositionKey 同口径）
+    seen_compositions = {}
+    for seg in normalized:
+        comp = seg["composition"]
+        if comp in seen_compositions:
+            raise StepError(
+                step,
+                f"构图「{comp}」在选段 {seen_compositions[comp]} 与 {seg['id']} 重复："
+                "同素材同构图全片最多 1 次，第二次必须换源段并换裁切构图")
+        seen_compositions[comp] = seg["id"]
     return {"path": path, "fps": fps, "size": [int(size[0]), int(size[1])],
             "segments": normalized}
 
@@ -2324,6 +2349,12 @@ def check_segments_manifest(proj, film=None):
                     f"选段 {seg['id']} dur {seg['dur']:.2f}s 与镜头 {seg['shot']} "
                     f"时长 {b - a:.2f}s 不一致")
             params = shot.get("params") or {}
+            key = str(params.get("compositionKey") or "").strip()
+            if key != seg["composition"]:
+                errors.append(
+                    f"选段 {seg['id']} composition「{seg['composition']}」与镜头 "
+                    f"{seg['shot']} params.compositionKey「{key or '（缺失）'}」不一致"
+                    "（同一构图两处标识须相同，同构图全片最多 1 次靠它查重）")
             if params.get("frames") is not None and params["frames"] != seg["expected_frames"]:
                 errors.append(
                     f"选段 {seg['id']} 应有 {seg['expected_frames']} 帧，"

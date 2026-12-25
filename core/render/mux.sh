@@ -119,7 +119,7 @@ trap 'exit 130' INT; trap 'exit 143' TERM
 # shellcheck disable=SC2086  (CARGS must split on spaces into several arguments; empty by default)
 ffmpeg -y -loglevel error -i "$V" -i "$A" \
   -filter_complex "[0:v]$VF[v];[1:a]$LN$(lim $CEIL),aresample=48000$PAD[a]" \
-  -map "[v]" -map "[a]" -c:v libx264 -preset veryfast -crf 14 -r "$FPS" $CARGS -c:a aac -b:a 256k -movflags +faststart -shortest "$TMP" \
+  -map "[v]" -map "[a]" -c:v libx264 -preset veryfast -crf 18 -r "$FPS" $CARGS -c:a aac -b:a 256k -movflags +faststart -shortest "$TMP" \
   || die "ffmpeg failed while writing '$O' (its message is above)"
 [ -s "$TMP" ] || die "no output was written to '$O'"
 mv -f "$TMP" "$O" || die "could not move the finished film to '$O'"

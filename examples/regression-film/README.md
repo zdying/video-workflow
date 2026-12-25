@@ -1,7 +1,7 @@
 # regression-film（回归示例工程）
 
 18 秒，覆盖 hook / footage / ledger / document / end 与双语 clause 字幕，
-与现行校验一致（示范短工程，实拍占比不代表规划目标，口径见第 3、4 步）。素材为代码绘制示意图
+与现行校验一致（示范短工程，主体影像占比不代表规划目标，口径见第 3、4 步）。素材为代码绘制示意图
 （`assets/photo.jpg`、`assets/document.png`，无第三方版权），数字为示意数据，
 不要当事实引用。
 

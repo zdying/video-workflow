@@ -53,7 +53,7 @@ const CONTRACT_SHOT_TYPES = [
 ];
 
 function validFilm() {
-  // 合法工程：实拍占比 6/12=50%（硬下限）、切点在 120 BPM 参考网格、credit/source 齐、
+  // 合法工程：主体影像占比 12/12（实拍+照片+账本叠层底图）、切点在参考网格、credit/source 齐、
   // 字幕 clause 锚点（手写 t0/t1 只作编译缓存）、高亮可多个可无、英文配音 en 必填、music 默认 120 BPM。
   return {
     version: 1,
@@ -63,10 +63,11 @@ function validFilm() {
       bugZh: '月球', dur: 12, fps: 30, width: 1920, height: 1080,
     },
     shots: [
-      { id: 's1', a: 0, b: 3, type: 'footage', asset: 'assets/moon', credit: 'NASA · 公共领域' },
-      { id: 's2', a: 3, b: 6, type: 'footage', asset: 'assets/luna', credit: 'NASA · 公共领域' },
-      { id: 's3', a: 6, b: 9, type: 'photo', asset: 'assets/luna3.jpg', credit: 'NASA · 公共领域', params: { zoom: [1.0, 1.08] } },
-      { id: 's4', a: 9, b: 12, type: 'ledger', source: 'NASA · 1959' },
+      { id: 's1', a: 0, b: 3, type: 'footage', asset: 'assets/moon', credit: 'NASA · 公共领域', params: { compositionKey: '月面/全景/居中' } },
+      { id: 's2', a: 3, b: 6, type: 'footage', asset: 'assets/luna', credit: 'NASA · 公共领域', params: { compositionKey: '探测器/中景/左裁' } },
+      { id: 's3', a: 6, b: 9, type: 'photo', asset: 'assets/luna3.jpg', credit: 'NASA · 公共领域', params: { zoom: [1.0, 1.08], compositionKey: '月球三号照片/近景/右裁' } },
+      { id: 's4', a: 9, b: 12, type: 'ledger', credit: 'NASA · 公共领域', source: 'NASA · 1959',
+        params: { compositionKey: '月面/近景/右裁叠账本', bgAsset: 'assets/moon-bg', bgFrames: 90 } },
     ],
     captions: [
       { id: 'c1', clause: { line: 'L01', startWord: 0, endWord: 4 }, t0: 0.3, t1: 4.3, zh: '月球的另一面，{从不朝向}地球', en: 'The far side never faces Earth.' },
@@ -148,17 +149,30 @@ test('hook 英文行与字幕卡同时出现报错（二选一）', { skip }, ()
   assert.equal(r.ok, true, `只保留一套英文行后不应报错：${errText(r)}`);
 });
 
-test('镜头超 6 秒只警告（文件/数据/标题类参考上限 10 秒）', { skip }, () => {
+test('镜头无时长下限、单镜上限硬拦（长镜例外须声明）', { skip }, () => {
   const film = validFilm();
+  film.meta.dur = 18;
   film.shots = [
-    { id: 's1', a: 0, b: 7, type: 'footage' },
-    { id: 's2', a: 7, b: 12, type: 'photo' },
-    { id: 's3', a: 12, b: 15, type: 'ledger' },
-    { id: 's4', a: 15, b: 18, type: 'end' },
+    { id: 's1', a: 0, b: 7.5, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
+    { id: 's2', a: 7.5, b: 12, type: 'photo', asset: 'assets/b.jpg', credit: 'NASA · 公共领域', params: { zoom: [1, 1.08] } },
+    { id: 's3', a: 12, b: 15, type: 'ledger', credit: 'NASA · 公共领域', source: 'NASA',
+      params: { bgAsset: 'assets/c', bgFrames: 90 } },
+    { id: 's4', a: 15, b: 18, type: 'end', credit: 'NASA · 公共领域',
+      params: { bgAsset: 'assets/d', bgFrames: 90 } },
   ];
   const r = lib.validateFilm(film);
-  assert.match(r.warnings.join('\n'), /s1.*单镜参考上限 6s/, '超 6 秒应进 warnings');
-  assert.ok(!r.errors.join('\n').includes('单镜'), '超 6 秒不应硬拦');
+  assert.equal(r.ok, true, errText(r));
+  assert.match(r.warnings.join('\n'), /s1.*偏长.*params\.progression/, '7 秒以上未写推进只警告');
+  film.shots[0].params = { progression: '探测器持续接近月面，叠层逐项出现' };
+  assert.ok(!lib.validateFilm(film).warnings.join('\n').includes('params.progression'),
+    '写明推进后不警告');
+  // 超单镜上限硬拦，声明例外放行
+  film.meta.dur = 22; film.shots[0].b = 11;
+  film.shots[1].a = 11; film.shots[1].b = 16; film.shots[2].a = 16; film.shots[2].b = 19;
+  film.shots[3].a = 19; film.shots[3].b = 22;
+  expectInvalid(film, /s1.*超过单镜上限 10s/, '超单镜上限硬拦');
+  film.shots[0].params.longShotReason = '谈判长镜，信息持续推进';
+  assert.equal(lib.validateFilm(film).ok, true, errText(lib.validateFilm(film)));
 });
 
 test('未知镜头类型报错', { skip }, () => {
@@ -438,17 +452,21 @@ test('探针：短分句停留例外（延至下一条 t0 前 + dwellException �
   assert.deepEqual(captionTimingErrors(caps, words), []);
 });
 
-test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复素材', { skip }, () => {
-  // 实拍占比 <0.5
+test('探针中等：主体影像占比/纯图形连续含 custom/credit/source/重复素材', { skip }, () => {
+  // 主体影像占比低于批准下限（纯图形镜不计）
   const low = validFilm();
-  low.shots[1] = { id: 's2', a: 3, b: 6, type: 'ledger', source: 'NASA' };
-  expectInvalid(low, /实拍占比/, '实拍占比不足');
+  low.visualPlan = { approvedSubjectRatio: 0.85, groups: [
+    { title: '证据', claim: '数字成立', visual: '实拍叠数据', grade: 'A', route: '混合',
+      planShots: 4, planCompositions: 5, planClips: 3, planSeconds: 12 }] };
+  low.shots[1] = { id: 's2', a: 3, b: 6, type: 'ledger', source: 'NASA',
+    params: { graphicReason: '测试纯图形例外' } };
+  expectInvalid(low, /主体影像占比 75%.*低于规划审定批准下限 85%/, '主体影像占比不足');
   // custom 实拍底计入占比且不算示意图
   const customFootage = validFilm();
   customFootage.shots[1] = { id: 's2', a: 3, b: 6, type: 'custom', credit: 'NASA · 公共领域',
     params: { footage: true, bgFrames: 'assets/luna', kind: 'solarWind' } };
   assert.equal(lib.validateFilm(customFootage).ok, true, errText(lib.validateFilm(customFootage)));
-  // 示意图连续含 custom >12s（dur 拉长、实拍补足占比也拦）
+  // 纯图形连续含 custom >12s（dur 拉长、主体影像补足也警告）
   const diagram = validFilm();
   diagram.meta.dur = 30;
   diagram.shots = [
@@ -461,7 +479,7 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   ];
   const diagramR = lib.validateFilm(diagram);
   assert.equal(diagramR.ok, true, errText(diagramR));
-  assert.match(diagramR.warnings.join('\n'), /示意图.*连续.*参考/, '示意连续超限只警告');
+  assert.match(diagramR.warnings.join('\n'), /纯图形镜头.*连续.*参考/, '纯图形连续超限只警告');
   assert.ok(!diagramR.warnings.join('\n').includes('切动态实拍'), '警告不命令切实拍');
   // 文件证据镜不计入示意连续：custom 5 + document 5 + custom 5 不触发 12s 警告
   const evidence = validFilm();
@@ -474,8 +492,8 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
     { id: 's5', a: 20, b: 25, type: 'document', asset: 'assets/doc.jpg', credit: 'NASA · 公共领域', source: 'NASA' },
     { id: 's6', a: 25, b: 30, type: 'custom', params: { kind: 'magnetosphere' } },
   ];
-  assert.ok(!lib.validateFilm(evidence).warnings.join('\n').includes('示意图'),
-    '文件证据镜不计示意连续');
+  assert.ok(!/纯图形镜头.*连续/.test(lib.validateFilm(evidence).warnings.join('\n')),
+    '文件证据镜不计纯图形连续');
   // credit/source 缺失
   const noCredit = validFilm(); delete noCredit.shots[0].credit;
   expectInvalid(noCredit, /credit/, '缺 credit');
@@ -520,61 +538,69 @@ test('探针中等：实拍占比/示意图连续含 custom/credit/source/重复
   expectInvalid(noSeg, /未标源时间段/, '复用未标时间段');
 });
 
-test('相关性分级：C 级上限/同类计数/相关实拍口径/等级完整性', { skip }, () => {
+test('相关性分级：C 级上限/同类计数/主体影像口径/等级完整性', { skip }, () => {
   const plan = { groups: [
-    { title: '证据', claim: '数字成立', visual: '文件与具体任务画面证明', grade: 'A', route: '混合', planClips: 2, planSeconds: 12 },
-    { title: '转场', claim: '进入下一段', visual: '城市全景只承接转场', grade: 'C', route: '实拍', planClips: 1, planSeconds: 3 },
+    { title: '证据', claim: '数字成立', visual: '文件与具体任务画面证明', grade: 'A', route: '混合', planShots: 3, planCompositions: 4, planClips: 2, planSeconds: 12 },
+    { title: '转场', claim: '进入下一段', visual: '城市全景只承接转场', grade: 'C', route: '实拍', planShots: 1, planCompositions: 2, planClips: 1, planSeconds: 3 },
   ] };
-  // 合规：B 相关实拍 6/12=50%，C 氛围 2/12<20%，等级齐全
+  // 合规：主体影像 (7+2+2)/12≈92%，C 氛围 1/12<20%，等级与构图标识齐全
   const ok = validFilm();
   ok.meta.stage = 4; ok.visualPlan = plan;
   ok.shots = [
-    { id: 's1', a: 0, b: 6, type: 'footage', grade: 'B', asset: 'assets/moon', credit: 'NASA · 公共领域' },
-    { id: 's2', a: 6, b: 8, type: 'footage', grade: 'C', sceneTag: '城市全景', asset: 'assets/city', credit: '示例 · CC BY 4.0' },
-    { id: 's3', a: 8, b: 10, type: 'photo', grade: 'A', asset: 'assets/luna3.jpg', credit: 'NASA · 公共领域', params: { zoom: [1.0, 1.08] } },
-    { id: 's4', a: 10, b: 12, type: 'ledger', grade: 'A', source: 'NASA · 1959' },
+    { id: 's1', a: 0, b: 7, type: 'footage', grade: 'B', asset: 'assets/moon', credit: 'NASA · 公共领域',
+      params: { compositionKey: '月面/全景/居中', progression: '探测器持续接近' } },
+    { id: 's2', a: 7, b: 8, type: 'footage', grade: 'C', sceneTag: '城市全景', asset: 'assets/city', credit: '示例 · CC BY 4.0',
+      params: { compositionKey: '城市/全景/居中' } },
+    { id: 's3', a: 8, b: 10, type: 'photo', grade: 'A', asset: 'assets/luna3.jpg', credit: 'NASA · 公共领域',
+      params: { zoom: [1.0, 1.08], compositionKey: '月球三号照片/近景/右裁' } },
+    { id: 's4', a: 10, b: 12, type: 'ledger', grade: 'A', credit: 'NASA · 公共领域', source: 'NASA · 1959',
+      params: { compositionKey: '月面/近景/左裁叠账本', bgAsset: 'assets/moon-bg', bgFrames: 60 } },
   ];
   const okr = lib.validateFilm(ok);
   assert.equal(okr.ok, true, errText(okr));
-  assert.deepEqual(okr.stats.gradeDur, { A: 4, B: 6, C: 2, ungraded: 0 });
+  assert.deepEqual(okr.stats.gradeDur, { A: 4, B: 7, C: 1, ungraded: 0 });
   assert.equal(okr.stats.atmosphereSceneCounts['城市全景'], 1);
   // C 级超 20% 报错（相关实拍 10/20=50% 不掩盖氛围超限）
   const over = validFilm(); over.meta.dur = 20; over.meta.stage = 4; over.visualPlan = plan;
   over.shots = [
-    { id: 's1', a: 0, b: 5, type: 'footage', grade: 'B', asset: 'assets/a', credit: 'NASA · 公共领域' },
-    { id: 's2', a: 5, b: 10, type: 'footage', grade: 'B', asset: 'assets/b', credit: 'NASA · 公共领域' },
-    { id: 's3', a: 10, b: 15, type: 'footage', grade: 'C', sceneTag: '办公室全景', asset: 'assets/c', credit: '示例 · CC BY 4.0' },
-    { id: 's4', a: 15, b: 20, type: 'ledger', grade: 'A', source: 'NASA' },
+    { id: 's1', a: 0, b: 5, type: 'footage', grade: 'B', asset: 'assets/a', credit: 'NASA · 公共领域', params: { compositionKey: '甲/全景/居中' } },
+    { id: 's2', a: 5, b: 10, type: 'footage', grade: 'B', asset: 'assets/b', credit: 'NASA · 公共领域', params: { compositionKey: '乙/中景/左裁' } },
+    { id: 's3', a: 10, b: 15, type: 'footage', grade: 'C', sceneTag: '办公室全景', asset: 'assets/c', credit: '示例 · CC BY 4.0', params: { compositionKey: '办公室/全景/居中' } },
+    { id: 's4', a: 15, b: 20, type: 'ledger', grade: 'A', credit: 'NASA · 公共领域', source: 'NASA',
+      params: { compositionKey: '丙/近景/右裁叠账本', bgAsset: 'assets/d', bgFrames: 150 } },
   ];
   expectInvalid(over, /C 级氛围画面占比 25%.*超过上限 20%/, 'C 级占比超限');
   // 同类 C 级 >3 镜报错（总占比 4/30 未超，只查同类计数）
   const sameScene = validFilm(); sameScene.meta.dur = 30; sameScene.meta.stage = 4; sameScene.visualPlan = plan;
-  sameScene.shots = [0, 5, 10].map((a, i) => ({ id: `b${i}`, a, b: a + 5, type: 'footage', grade: 'B', asset: `assets/b${i}`, credit: 'NASA · 公共领域' }))
-    .concat([15, 16, 17, 18].map((a, i) => ({ id: `c${i}`, a, b: a + 1, type: 'footage', grade: 'C', sceneTag: '城市全景', asset: `assets/c${i}`, credit: '示例 · CC BY 4.0' })))
+  sameScene.shots = [0, 5, 10].map((a, i) => ({ id: `b${i}`, a, b: a + 5, type: 'footage', grade: 'B', asset: `assets/b${i}`, credit: 'NASA · 公共领域', params: { compositionKey: `主体${i}/全景/居中` } }))
+    .concat([15, 16, 17, 18].map((a, i) => ({ id: `c${i}`, a, b: a + 1, type: 'footage', grade: 'C', sceneTag: '城市全景', asset: `assets/c${i}`, credit: '示例 · CC BY 4.0', params: { compositionKey: `城市${i}/全景/左裁` } })))
     .concat([
-      { id: 'a1', a: 19, b: 24.5, type: 'ledger', grade: 'A', source: 'NASA' },
-      { id: 'a2', a: 24.5, b: 30, type: 'ledger', grade: 'A', source: 'NASA' },
+      { id: 'a1', a: 19, b: 24.5, type: 'ledger', grade: 'A', credit: 'NASA · 公共领域', source: 'NASA',
+        params: { compositionKey: '甲/近景/右裁叠账本', bgAsset: 'assets/x', bgFrames: 165 } },
+      { id: 'a2', a: 24.5, b: 30, type: 'ledger', grade: 'A', credit: 'NASA · 公共领域', source: 'NASA',
+        params: { compositionKey: '乙/近景/左裁叠账本', bgAsset: 'assets/y', bgFrames: 165 } },
     ]);
   const sameSceneR = lib.validateFilm(sameScene);
   assert.equal(sameSceneR.ok, true, errText(sameSceneR));
   assert.match(sameSceneR.warnings.join('\n'), /C 级氛围同类「城市全景」4 镜.*参考上限 3 镜/, '同类氛围超限只警告（C 总占比仍硬拦）');
-  // C 级不计相关实拍：总实拍 50% 但相关只有 25% 仍硬报错（防示意堆满/垫片）
+  // C 级不计主体影像：主体影像 (3+4+3)/12≈83% 低于批准下限仍硬报错（防氛围垫片）
   const padded = validFilm();
+  padded.visualPlan = { ...plan, approvedSubjectRatio: 0.85 };
   padded.shots[0].grade = 'B';
   padded.shots[1].grade = 'C'; padded.shots[1].sceneTag = '通勤';
-  padded.shots[1].b = 5; padded.shots[2].a = 5; // C 占 2/12 未超 20% 硬上限，只查相关占比
-  expectInvalid(padded, /相关动态实拍占比 25%/, 'C 级垫占比');
-  // 规划审定批准占比：approvedFootageRatio 优先于包下限，仍按批准值硬拦
+  padded.shots[1].b = 5; padded.shots[2].a = 5; // C 占 2/12 未超 20% 硬上限，只查主体占比
+  expectInvalid(padded, /主体影像占比 83%/, 'C 级垫占比');
+  // 规划审定批准占比：approvedSubjectRatio 优先于包下限，仍按批准值硬拦
   const approved = structuredClone(padded);
-  approved.visualPlan = { ...plan, approvedFootageRatio: 0.2 };
+  approved.visualPlan = { ...plan, approvedSubjectRatio: 0.2 };
   assert.equal(lib.validateFilm(approved).ok, true, errText(lib.validateFilm(approved)));
-  assert.equal(lib.validateFilm(approved).stats.footageFloor, 0.2);
+  assert.equal(lib.validateFilm(approved).stats.imageSubjectFloor, 0.2);
   const approvedHigh = structuredClone(padded);
-  approvedHigh.visualPlan = { ...plan, approvedFootageRatio: 0.3 };
-  expectInvalid(approvedHigh, /规划审定批准下限 30%/, '低于批准占比仍硬拦');
+  approvedHigh.visualPlan = { ...plan, approvedSubjectRatio: 0.9 };
+  expectInvalid(approvedHigh, /规划审定批准下限 90%/, '低于批准占比仍硬拦');
   const approvedBad = structuredClone(padded);
-  approvedBad.visualPlan = { ...plan, approvedFootageRatio: 1.5 };
-  expectInvalid(approvedBad, /approvedFootageRatio.*非法/, '批准占比非法');
+  approvedBad.visualPlan = { ...plan, approvedSubjectRatio: 1.5 };
+  expectInvalid(approvedBad, /approvedSubjectRatio.*非法/, '批准占比非法');
   // 有 visualPlan 且 stage>=4：缺 grade / C 缺 sceneTag / 规划字段非法都报错
   const missing = structuredClone(ok); delete missing.shots[2].grade;
   expectInvalid(missing, /缺 grade/, '等级不齐全');
@@ -584,6 +610,53 @@ test('相关性分级：C 级上限/同类计数/相关实拍口径/等级完整
   expectInvalid(badPlan, /visualPlan\.groups\[0\].*route/, '规划路线非法');
   // 旧工程无 visualPlan/grade 不追溯（validFilm 本身即此形态）
   assert.equal(lib.validateFilm(validFilm()).ok, true);
+});
+
+test('审美硬拦：纯图形镜/小窗分栏/同构图重复/构图备量不足', { skip }, () => {
+  const base = () => {
+    const f = validFilm();
+    f.meta.stage = 4;
+    f.visualPlan = { groups: [
+      { title: '证据', claim: '数字成立', visual: '实拍叠数据', grade: 'A', route: '混合',
+        planShots: 4, planCompositions: 5, planClips: 3, planSeconds: 12 }] };
+    f.shots.forEach(sh => { sh.grade = 'B'; });
+    return f;
+  };
+  assert.equal(lib.validateFilm(base()).ok, true, errText(lib.validateFilm(base())));
+  // 账本无影像底 = 纯图形镜硬拦；声明 graphicReason 放行但不计主体占比
+  const pure = base(); delete pure.shots[3].params.bgAsset; delete pure.shots[3].params.bgFrames;
+  expectInvalid(pure, /s4.*无全幅影像底.*纯色\/纯图形镜/, '纯图形镜硬拦');
+  pure.shots[3].params.graphicReason = '用户确认的纯数据页';
+  pure.visualPlan.approvedSubjectRatio = 0.7;
+  assert.equal(lib.validateFilm(pure).ok, true, errText(lib.validateFilm(pure)));
+  // 小窗分栏 layout 硬拦；档案版式合法
+  const pip = base(); pip.shots[0].params.layout = 'split-window';
+  expectInvalid(pip, /小窗\/分栏版式，禁止使用/, '小窗分栏硬拦');
+  const archive = base();
+  archive.shots[0].params.layout = 'archive';
+  archive.shots[0].params.stripRows = [{ label: '入海水量', value: 300, unit: '亿m³', hot: true }];
+  assert.equal(lib.validateFilm(archive).ok, true, errText(lib.validateFilm(archive)));
+  // 同构图重复硬拦
+  const dupComp = base(); dupComp.shots[1].params.compositionKey = dupComp.shots[0].params.compositionKey;
+  expectInvalid(dupComp, /构图「.*」在镜头 s1、s2 重复/, '同构图重复硬拦');
+  // 缺构图标识硬拦
+  const noComp = base(); delete noComp.shots[0].params.compositionKey;
+  expectInvalid(noComp, /s1.*缺 params\.compositionKey/, '缺构图标识硬拦');
+  // 构图备量不足（只算秒数不算构图）规划阶段硬拦
+  const thin = base(); thin.visualPlan.groups[0].planCompositions = 4;
+  expectInvalid(thin, /planCompositions=4 不够 planShots=4/, '构图备量不足硬拦');
+  // stage>=3 无素材规划硬拦
+  const noPlan = base(); delete noPlan.visualPlan;
+  expectInvalid(noPlan, /visualPlan 缺失/, '跳过规划硬拦');
+  // 假底图：只写 bgFrames 数字、无 bgAsset 不算影像底
+  const fakeBg = base(); delete fakeBg.shots[3].params.bgAsset;
+  expectInvalid(fakeBg, /bgFrames 无 bgAsset 底图引用/, '假底图硬拦');
+  // route 自绘示意已取消
+  const oldRoute = base(); oldRoute.visualPlan.groups[0].route = '自绘示意';
+  expectInvalid(oldRoute, /route=自绘示意 已取消/, '旧 route 硬拦');
+  // 批准占比旧字段名报错提示改名
+  const oldField = base(); oldField.visualPlan.approvedFootageRatio = 0.7;
+  expectInvalid(oldField, /approvedFootageRatio 已改名 approvedSubjectRatio/, '旧字段名硬拦');
 });
 
 test('探针中等：空档/首末/单镜全类型/子镜 origin/切点网格/静态短停', { skip }, () => {
@@ -598,29 +671,31 @@ test('探针中等：空档/首末/单镜全类型/子镜 origin/切点网格/�
   titleLong.shots = [
     { id: 's1', a: 0, b: 6, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
     { id: 's2', a: 6, b: 12, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
-    { id: 's3', a: 12, b: 18, type: 'end' },
-    // end 恰好 6s 放行；再拉长到 7s 必须报错（全类型）
+    { id: 's3', a: 12, b: 18, type: 'end', credit: 'NASA · 公共领域',
+      params: { bgAsset: 'assets/c', bgFrames: 180 } },
   ];
-  assert.ok(!lib.validateFilm(titleLong).warnings.join('\n').includes('单镜参考上限'), '恰好 6s 不警告');
-  // end 属标题类参考上限 10s：7s 不警告，11s 警告不硬拦
+  assert.equal(lib.validateFilm(titleLong).ok, true, errText(lib.validateFilm(titleLong)));
+  // end 7s 在单镜上限内；11s 硬拦，声明例外放行
   titleLong.meta.dur = 19; titleLong.shots[2].b = 19;
-  assert.ok(!lib.validateFilm(titleLong).warnings.join('\n').includes('单镜参考上限'), 'end 7s 在标题类上限内');
+  assert.equal(lib.validateFilm(titleLong).ok, true, errText(lib.validateFilm(titleLong)));
   titleLong.meta.dur = 23; titleLong.shots[2].b = 23;
-  const titleR = lib.validateFilm(titleLong);
-  assert.equal(titleR.ok, true, errText(titleR));
-  assert.match(titleR.warnings.join('\n'), /单镜参考上限 10s/, 'end 11s 只警告');
-  // a/b 子镜同 origin 连续合计 >6
+  expectInvalid(titleLong, /s3.*超过单镜上限 10s/, 'end 11s 硬拦');
+  titleLong.shots[2].params.longShotReason = '片尾来源行逐项出现';
+  assert.equal(lib.validateFilm(titleLong).ok, true, errText(lib.validateFilm(titleLong)));
+  // a/b 子镜同 origin 连续合计超单镜上限硬拦（拆子镜不绕上限）
   const sub = validFilm();
-  sub.meta.dur = 18;
+  sub.meta.dur = 24;
   sub.shots = [
-    { id: 'S01a', a: 0, b: 4, type: 'custom', params: { kind: 'solarWind' } },
-    { id: 'S01b', a: 4, b: 8, type: 'custom', params: { kind: 'solarWind' } },
-    { id: 's2', a: 8, b: 14, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
-    { id: 's3', a: 14, b: 18, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
+    { id: 'S01a', a: 0, b: 6, type: 'custom', credit: 'NASA · 公共领域',
+      params: { kind: 'solarWind', bgAsset: 'assets/sun', bgFrames: 180 } },
+    { id: 'S01b', a: 6, b: 12, type: 'custom', credit: 'NASA · 公共领域',
+      params: { kind: 'solarWind', bgAsset: 'assets/earth', bgFrames: 180 } },
+    { id: 's2', a: 12, b: 18, type: 'footage', asset: 'assets/a', credit: 'NASA · 公共领域' },
+    { id: 's3', a: 18, b: 24, type: 'footage', asset: 'assets/b', credit: 'NASA · 公共领域' },
   ];
-  const subR = lib.validateFilm(sub);
-  assert.match(subR.warnings.join('\n'), /同 origin.*子镜连续合计/, '子镜合计超参考只警告');
-  assert.ok(!subR.errors.join('\n').includes('同 origin'), '子镜合计不硬拦');
+  expectInvalid(sub, /同 origin.*子镜连续合计 12s > 单镜上限/, '子镜合计超上限硬拦');
+  sub.shots[0].params.longShotReason = '同一机制连续演示，信息持续推进';
+  assert.equal(lib.validateFilm(sub).ok, true, errText(lib.validateFilm(sub)));
   // 切点离参考网格只警告；网格随单片 BPM 推导（60 BPM 一拍 1s）
   const offGrid = validFilm(); offGrid.shots[0].b = 3.2; offGrid.shots[1].a = 3.2;
   const offGridR = lib.validateFilm(offGrid);

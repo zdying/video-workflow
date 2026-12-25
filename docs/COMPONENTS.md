@@ -2,7 +2,7 @@
 
 共享库只有一份实现，做片直接调用。整体语法由风格包供（单一来源 `lib/packs.mjs`，规范见 `docs/PACKS.md`）；效果只实现动作、皮肤读包参数。版式与字幕参数见第 4 步，素材调色见第 3 步。
 
-**默认包 `caption-news`**（账本 `ledger` tokens）：组件侧默认照片推镜 1→1.028、定格时间码 chip 默认开、无星尘/半透明条带/扫描光带/辉光叠层，颜色按语义取不轮换。
+**默认包 `caption-news`**（实拍叠层 tokens，内部名 `overlay`）：实拍始终是主体，数据/图表/示意半透明面板叠全幅实拍；组件侧默认照片推镜 1→1.028、定格时间码 chip 默认开、无星尘/扫描光带/辉光叠层，颜色按语义取不轮换。
 
 变体包与独立包（`aurora-night`、`satellite-briefing` 等）见 `docs/PACKS.md`，非默认包须 `film.meta.pack` 显式选用；未知包抛错。当前包见 `engine.pack`，当前 tokens 见 `engine.tokens`/`helpers.tokens`。
 
@@ -24,10 +24,11 @@ film 须为编译产物（字幕带 t0/t1，由 clause 锚点 + 词级时码编�
 
 ### 视觉系统（默认包 caption-news / 变体包 aurora-night）
 
-- **背景/数据行/图表**：默认包账本底直绘（规则线、红双边距、语义色标记条、多列同基线、象牙线图表）；变体包差异读 tokens。`params.bg`、`rows:[{label,detail,value,unit,result,color,hot,loss,decimals,at}]` 口径以代码为准。
+- **背景/数据行/图表**：`dataBackground` 全幅影像底（`params.bgAsset/bgFrames/pattern`）+ `overlayPanel` 半透明面板，账本行/图表画在面板上（语义色标记条、多列同基线、象牙线图表）；无底图回退纯色底只为旧工程能重渲（校验警告），新工程校验硬拦；旧工程重渲前应补底图或写 `graphicReason`，不把回退当版式用。custom 示意先调 `components.imageBackground(shot,t)` 或 `dataBackground(shot,t)` 再画图形，不自绘纯色底。`rows:[{label,detail,value,unit,result,color,hot,loss,decimals,at}]` 口径以代码为准。
+- **低清档案**：footage/photo 写 `params.layout:"archive"` 走 `archiveShot`：同源模糊铺满背景 + 清晰主画面居中（宽高上限读 tokens）+ `params.stripRows` 下部叠层条；不做小窗加文字分栏。对比 `split`/网格 `grid` 是全幅面板语法，不在小窗禁列，每面板须有真实影像。
 - **地图（fail-closed）**：须 Natural Earth 真实底图 `asset`（声明 `params.mapSource`）或区域几何 `regions` 且投影 Albers；缺失/不对抛错不画假陆地。五阶单色填充、无数据暗灰+「未单列」图例、主体高亮描边+引线、推近主体；红线见第 3 步「地图红线」。
 - **文件（fail-closed）**：须真实页面图 `asset` 与高亮 bbox `marks`；缺失抛错。原句引号版式：大页裁切聚焦、高亮 multiply 左→右扫过原句、左侧大引号窄条；PDF 220dpi、白纸深桌慢推，高亮取 `pdftotext -bbox`，必读印刷字重排。
-- **照片/实拍**：调色见 `steps/03-素材.md`「画面可用性与预处理」；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。
+- **照片/实拍**：调色见 `steps/03-素材.md`「画面可用性与预处理」；aurora-night 才加深蓝青罩+暗角+颗粒。慢推默认见上，`params.zoom/pan/focus/push:false/grade` 可调。档案版式见上。
 - **钩子**：字阶分明（kicker 小字 + 高亮块大数字 + 单位/主题词），整行等比适配不裁切。版式量全是镜头标量 params、编辑器可调：`kickerGap` 说明行基线到黄块顶距离、`blockPadX/blockPadRight` 黄块左右内边距、`unitGap` 单位间距、`unitInBlock:false` 单位移黄块外右侧、`subjectGap` 主题词间距；不写用引擎默认值，模板已带显式值。hook 英文行与字幕卡互斥：同一时段只保留一套英文行，`validateFilm` 检出并报错（custom 钩子镜用 `params.hookEnExclusive:true` 声明）。
 - **定格**：白闪（上限见 `steps/04-定调与分镜.md`「剪辑与节奏」，读包 `grade.flash`）、推近、去饱和、黄角框收拢，**时间码 chip 默认开**，`params.timecodeChip:false` 才关。
 - **封面**：`drawCover` 产出首页原帧（有核心数字取滚动完成帧，无数字可取同镜不同时刻），规则见第 4 步「首页即封面」。

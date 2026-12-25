@@ -2,7 +2,7 @@
 //   node core/render/native.mjs <project> [--fps 30] [--workers 1]
 //        [--q 't0=0&t1=4&film=film.compiled.json'] [--out <file.mp4>] [--size 1920x1080]
 // 与 video.mjs（Chrome）同一参数契约、同一编码规格（JPEG q95 逐帧直出 →
-// ffmpeg libx264 veryfast CRF14 yuv420p）。--workers>1 时按帧均分给子进程
+// ffmpeg libx264 veryfast CRF18 yuv420p）。--workers>1 时按帧均分给子进程
 // 并行渲染再无损拼接；cn.py 分段渲染时改为段间并行、每段 workers=1。
 // 帧图缓存上限默认 8（CN_FRAME_CACHE 可调）：顺序渲染用完即弃，不留 120 张。
 import fs from 'fs'; import path from 'path';
@@ -75,7 +75,7 @@ const { canvas, engine } = await loadEngine(dir, filmFile,
 const outDir = path.dirname(out), partName = path.basename(out) + '.part.mp4';
 const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe',
   '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
-  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', partName],
+  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', partName],
   { cwd: outDir, stdio: ['pipe', 'inherit', 'inherit'] });
 let dead = null;
 const closed = new Promise(r => ff.on('close', r));

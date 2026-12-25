@@ -1,5 +1,5 @@
 // tests/visual.test.mjs — 视觉系统锁定（node --test）
-// 默认视觉 = 账本 ledger（#151512 + 色义 + 暖调色）；深蓝星尘是变体包
+// 默认视觉 = 实拍科普、数据只做叠层（半透明面板叠全幅实拍 + 色义 + 暖调色）；深蓝星尘是变体包
 // pack:'aurora-night'，须显式选用。选题 kind 不在共享库，在示例工程
 // examples/rebuild-aurora/custom.js 注册；地图/文件 fail-closed（无真实底图/
 // bbox 抛错）；freeze 时间码 chip 默认开；字幕本技能规范参数锁定。
@@ -60,11 +60,13 @@ function engineFor(shots, captions, opts = {}) {
 }
 const LEDGER_SHOT = [{ id: 's', a: 0, b: 4, type: 'ledger', params: { rows: [] } }];
 
-test('默认视觉 = 账本 ledger（默认包 tokens）', () => {
-  assert.equal(VISUAL_PARAMS.name, 'ledger');
-  assert.equal(VISUAL_PARAMS.bgMid, '#151512');
+test('默认视觉 = 实拍叠层（默认包 tokens）', () => {
+  assert.equal(VISUAL_PARAMS.name, 'overlay');
+  assert.equal(VISUAL_PARAMS.bgMid, '#151512', '面板色，不作整镜纯色底');
+  assert.equal(VISUAL_PARAMS.overlayPanelAlpha, 0.62, '数据/示意半透明面板叠实拍');
+  assert.equal(VISUAL_PARAMS.archiveMainWidth, 0.70, '低清档案清晰主画面约 70% 宽');
   assert.equal(VISUAL_PARAMS.starCount, 0, '默认无星尘');
-  assert.equal(VISUAL_PARAMS.panelAlpha, 0, '默认无半透明条带');
+  assert.equal(VISUAL_PARAMS.rowBandAlpha, 0, '默认无逐行半透明条带');
   assert.equal(VISUAL_PARAMS.scanAlpha, 0, '默认无扫描光带');
   assert.equal(VISUAL_PARAMS.glowAlpha, 0);
   assert.equal(VISUAL_PARAMS.warm, 0.06, '6% 暖 soft-light');
@@ -73,14 +75,14 @@ test('默认视觉 = 账本 ledger（默认包 tokens）', () => {
     '色义：honey=要点/增益、red=损失、grey=标签、#5E5C55=不重要的条');
   assert.equal(VISUAL_PARAMS.particleSlope, 0, '粒子默认水平流');
   assert.ok(Object.isFrozen(VISUAL_PARAMS));
-  assert.equal(engineFor(LEDGER_SHOT).engine.tokens.name, 'ledger', '不写 pack 即 ledger');
+  assert.equal(engineFor(LEDGER_SHOT).engine.tokens.name, 'overlay', '不写 pack 即默认包');
 });
 
 test('aurora-night 是显式变体包，不是默认；meta.look 抛错', () => {
   const A = PACKS['aurora-night'].tokens;
   assert.equal(A.bgMid, '#0B1020');
   assert.equal(A.starCount, 200);
-  assert.equal(A.panelAlpha, 0.08);
+  assert.equal(A.rowBandAlpha, 0.08);
   assert.equal(A.rowBarWidth, 26);
   assert.equal(A.scanAlpha, 0.16);
   assert.deepEqual([...A.accents], ['#3DFF7A', '#FF5A5A', '#5AA2FF', '#FF8FD6', '#FFC21A']);
@@ -260,16 +262,20 @@ test('太阳风方向：slope 0、粒子 x 随 t 增大（水平向右）、箭�
   assert.equal(PACKS['aurora-night'].tokens.particleSlope, 0);
 });
 
-test('ledger 默认账本底：#151512 + 色义，无深蓝/条带/扫描', () => {
-  const { engine, calls } = engineFor([{ id: 's', a: 0, b: 5, type: 'ledger',
-    params: { titleZh: '账本', rows: [
+test('ledger 默认半透明面板叠全幅实拍：面板色 + 色义，无深蓝/条带/扫描', async () => {
+  const shot = { id: 's', a: 0, b: 5, type: 'ledger',
+    params: { titleZh: '账本', bgAsset: 'assets/river.jpg', rows: [
       { label: '损失', value: -30, unit: '万箱', loss: true },
       { label: '补回', value: 36, unit: '万箱', hot: true },
       { label: '其他', value: 5, unit: '万箱' },
-    ] } }]);
+    ] } };
+  const { engine, calls } = engineFor([shot]);
+  await engine.ready;
   engine.render(3);
   const styles = stylesOf(calls);
-  assert.ok(styles.includes('#151512'), '账本底 #151512');
+  assert.ok(calls.some(c => c[0] === 'drawImage'), '底图实拍应全幅绘制');
+  assert.ok(styles.includes('rgba(21,21,18,0.62)'), '半透明叠层面板 rgba(21,21,18,0.62)');
+  assert.ok(!styles.includes('#151512'), '不得整镜纯色账本底');
   assert.ok(styles.includes('#FF4A3D'), '红 = 损失');
   assert.ok(styles.includes('#FFC21A'), 'honey = 要点');
   assert.ok(!styles.includes('#0B1020'), '默认不应出现深蓝');
@@ -369,6 +375,24 @@ test('白闪强度上限锁定：不透明度 ≤0.30，转场帧不整幅纯白
     `白闪 alpha ${Math.max(...alphas)} 不得超过上限 ${FLASH_PARAMS.alphaMax}`);
 });
 
+
+test('低清档案版式：同源模糊铺满 + 约70%宽清晰主画面 + 下部叠层条', async () => {
+  const { engine, calls } = engineFor([{ id: 's', a: 0, b: 5, type: 'footage',
+    asset: 'frames/archive/f', credit: '示例 · 公共领域',
+    params: { frames: 150, pattern: 'frames/archive/f_{i:03d}.jpg', layout: 'archive', zoom: [1, 1],
+      stripRows: [
+        { label: '上游来水', value: 420, unit: '亿m³' },
+        { label: '沿途取水', value: -80, unit: '亿m³', loss: true },
+        { label: '入海水量', value: 300, unit: '亿m³', hot: true },
+      ] } }]);
+  const tx = await engine.preload(2);
+  const styles = stylesOf(calls);
+  assert.ok(styles.some(v => v.includes('blur(28px)')), '背景应同源模糊铺满');
+  const main = calls.filter(c => c[0] === 'drawImage' && Math.abs(c[4] - 1344) < 2);
+  assert.ok(main.length > 0, `清晰主画面应约 1344px 宽（70%），drawImage=${JSON.stringify(calls.filter(c => c[0] === 'drawImage'))}`);
+  assert.ok(tx.some(x => x.id === 'archive-strip:2'), '下部叠层条应登记文本');
+  assert.ok(textsOf(calls).some(v => v.includes('入海水量')), '叠层条标签上屏');
+});
 
 test('360p 低清按 640×360 实际绘制：1920×1080 坐标等比缩放', () => {
   const { engine, calls } = engineFor(LEDGER_SHOT, [], {

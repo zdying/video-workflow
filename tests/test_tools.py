@@ -1,7 +1,7 @@
 """tools/cn.py 离线测试（python -m unittest discover -s tests -p 'test_*.py'）。
 
 合法工程按 fail-closed 口径构造：clause 字幕 + lines.json（语速 1.12）+
-wav + words.json + voice-manifest.json 哈希绑定 + 实拍占比 50% + credit/source。
+wav + words.json + voice-manifest.json 哈希绑定 + 主体影像占比 + credit/source。
 绕过探针：无 words、无 clause、voicePlaceholder、--no-asr、lib 缺失、
 陈旧 words 遮蔽、wav 比 words 新、手改 words、starts 重叠、语速越界，
 每条都必须非零退出。
@@ -205,7 +205,8 @@ class TestCnCli(unittest.TestCase):
                 json.dumps(manifest), encoding="utf-8")
             for shot in film["shots"]:
                 pattern = (shot.get("params") or {}).get("pattern")
-                count = (shot.get("params") or {}).get("frames") or 0
+                count = ((shot.get("params") or {}).get("frames")
+                         or (shot.get("params") or {}).get("bgFrames") or 0)
                 if pattern and count:
                     for i in range(1, count + 1):
                         f = proj / pattern.replace("{i:03d}", f"{i:03d}")
@@ -900,6 +901,7 @@ class TestMaterialSegments(unittest.TestCase):
                 "id": "s01", "shot": "S01", "source": "raw/source.mp4",
                 "in": 1, "dur": 2, "range": [0.5, 4], "forbidden": [[4, 6]],
                 "crop": [1280, 720, 0, 0], "out": "frames/s01",
+                "composition": "河道/全景/居中",
             }])
             r = run_cn("segments", proj)
             self.assertEqual(r.returncode, 0, f"{r.stdout}\n{r.stderr}")
@@ -970,19 +972,31 @@ class TestMaterialSegments(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             proj = self._project(td)
             base = {"id": "s01", "source": "raw/source.mp4", "in": 1, "dur": 2,
-                    "out": "frames/s01"}
+                    "out": "frames/s01", "composition": "河道/全景/居中"}
             cases = [
                 ([dict(base, forbidden=[[2.5, 4]])], "禁用段"),
                 ([dict(base, crop=[1024, 576, 0, 0])], "放大"),
                 ([base, dict(base, id="s02", **{"in": 2}, out="frames/s02")], "时间重叠"),
+                # 同源第二次同 crop = 同构图重复硬拦（须换源段并换裁切）
+                ([dict(base, crop=[1280, 720, 0, 0]),
+                  dict(base, id="s02", **{"in": 3.5}, crop=[1280, 720, 0, 0],
+                       composition="河道/全景/左裁",
+                       out="frames/s02")], "裁切构图相同"),
+                # composition 标识重复硬拦
+                ([dict(base, crop=[1280, 720, 0, 0], composition="河道/全景/居中"),
+                  dict(base, id="s02", **{"in": 3.5}, crop=[1152, 648, 64, 36],
+                       upscaleLimit=2, composition="河道/全景/居中",
+                       out="frames/s02")], "构图「河道/全景/居中」"),
             ]
             for segments, needle in cases:
                 self._manifest(proj, segments)
                 with self.assertRaises(cn.StepError) as cm:
                     cn.load_segments_manifest(proj, require_nonempty=True)
                 self.assertIn(needle, str(cm.exception))
-            # 同源超 5 处是风格参考只警告，不再硬拦（源时间段重叠仍硬拦，见上）
+            # 同源超 5 处是风格参考只警告，不再硬拦（源段不重叠、裁切构图各不同）
             self._manifest(proj, [dict(base, id=f"s{i:02d}", **{"in": i * 0.9}, dur=0.8,
+                                        crop=[1152, 648, (i % 3) * 64, (i // 3) * 36],
+                                        upscaleLimit=2, composition=f"构图{i}",
                                         out=f"frames/s{i:02d}") for i in range(6)])
             manifest = cn.load_segments_manifest(proj, require_nonempty=True)
             self.assertEqual(len(manifest["segments"]), 6)
@@ -998,7 +1012,7 @@ class TestMaterialSegments(unittest.TestCase):
             dur = cn.probe_media(proj / "raw/photo.jpg", "test")["duration"]
             seg = {"id": "p01", "source": "raw/photo.jpg", "in": 0,
                    "dur": min(0.03, dur), "crop": [1280, 720, 0, 0],
-                   "out": "frames/p01"}
+                   "out": "frames/p01", "composition": "照片/全景/居中"}
             # 默认即 1:1 上限：1280→1920 放大被拦
             self._manifest(proj, [seg])
             with self.assertRaises(cn.StepError) as cm:
@@ -1031,8 +1045,10 @@ class TestMaterialSegments(unittest.TestCase):
             self._manifest(proj, [{
                 "id": "s01", "shot": "S01", "source": "raw/source.mp4",
                 "in": 1, "dur": 2, "out": "frames/s01",
+                "composition": "河道/全景/居中",
             }])
             film = {"shots": [{"id": "S01", "a": 0, "b": 2,
-                               "params": {"frames": 60}}]}
+                               "params": {"frames": 60,
+                                          "compositionKey": "河道/全景/居中"}}]}
             errors = cn.check_segments_manifest(proj, film)
             self.assertTrue(any("实际 0 帧" in e for e in errors), errors)

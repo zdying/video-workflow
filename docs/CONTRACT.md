@@ -11,13 +11,13 @@
 
 工程目录至少含：
 
-- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,stage?,dur,fps,width,height,cover?}, script?:{titleZh,titleEn,bugZh,bugTopicZh,lines:[{id,zh,en}]}, visualPlan?:{groups:[{title,claim,visual,grade,route,planClips,planSeconds}],approvedFootageRatio?}, voice:{config?:{voice,speed,lang,pauseNormal:[min,max],pauseBeat:[min,max]},starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`（画幅与帧率数值见第 5 步「导出规格」）
+- `film.json`（源数据，只写 clause）：`{version:1, meta:{titleZh,titleEn,bugZh,bugTopicZh?,pack?,stage?,dur,fps,width,height,cover?}, script?:{titleZh,titleEn,bugZh,bugTopicZh,lines:[{id,zh,en}]}, visualPlan?:{groups:[{title,claim,visual,grade,route,planShots,planCompositions,planClips,planSeconds}],approvedSubjectRatio?}, voice:{config?:{voice,speed,lang,pauseNormal:[min,max],pauseBeat:[min,max]},starts:{lineId:秒}}, theme:{caption:{...},colors:{...}}, shots:[...], captions:[...], music:{...}}`（画幅与帧率数值见第 5 步「导出规格」）
   - `theme`：主题配置整份副本。全局默认只在 `lib/packs.mjs`（包 `caption.params` + `THEME_COLORS`），模板不存副本；`cn.py new` 建片时整份复制进 `film.json`，渲染与校验只读片内副本、直接改副本；改全局默认改 packs，只影响以后新建的片。theme 必填且须完整：缺 theme、缺字段、类型错、未知字段 validate 均报错并说明补法（从 packs 默认整份复制），不做回退与合并补齐。
   - `meta.pack` 选风格包，非默认包须显式写；未知包报错。规范见 `docs/PACKS.md`。
   - `script` 文稿源数据（第 1 步起，编辑器文稿页可改/粘贴导入）：标题、角标栏目 `bugZh`、标题短名 `bugTopicZh`、逐行 `lines[{id,zh,en}]` 是源；字幕条 `captions` 由文稿行派生（`clause.line`=行 id），配音行 `audio/lines.json` 由文稿行派生（英文配音取 `en`、中文取 `zh`）。`meta.titleZh/titleEn/bugZh/bugTopicZh` 与 script 同步，编辑器保存时以 script 写回 meta。无 `script` 的旧工程照常校验渲染，编辑器只显示原有页签、不报错。
   - `voice.config` 配音选择 `{voice,speed,lang,pauseNormal,pauseBeat}`（编辑器配音页可改；音色/语速/语言生成配音时同步进 `audio/lines.json` 每行，两档停顿区间供 `cn.py voice` 拼接句间间隔；默认值单一来源 `tools/voice_config.py`，`cn.py new` 建片注入、编辑器默认显示与校验都读它，旧工程缺停顿字段按默认、保存写全，区间非法保存与生成都报错）；`meta.stage` 当前步号，决定编辑器页签解锁：有 script 即文稿/配音页可用，`stage>=4` 字幕/主题/封面/镜头页解锁，`stage<4` 后四页置灰标「第 4 步分镜起可用」；无 stage 的旧工程原有页签全可用。推进步骤时 Agent 更新 stage。
-  - `visualPlan` 素材规划（第 3 步下载前交用户审，规则与数值见第 3 步「相关性分级」）：按段落节拍分组，每组 `title/claim/visual` 说明论点与画面为什么成立，`grade` 为 A/B/C，`route` 为实拍/自绘示意/文件证据/混合，`planClips/planSeconds` 为本组计划下载支数与秒数。`approvedFootageRatio`（可选）是素材规划审定时用户批准的该片相关实拍占比下限，写了校验按批准值硬拦、不写按包下限（数值与口径见第 3、4 步）；与还原旧片的 `meta.restoreExceptions` 不混用。
-  - shot: `{id,a,b,type,grade?,sceneTag?,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）；`grade` 相关性等级与规划组同口径，C 级必填 `sceneTag` 同类标签。有 `visualPlan` 且 `meta.stage>=4` 时逐镜 `grade` 必填并校验 C 级上限；无规划/未标注的旧工程不追溯。切点 a/b 参考网格随 `music.bpm` 推导、离格只警告（口径见第 4 步「剪辑与节奏」）；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason`（缺一硬报错，超参考限额只警告，见第 4 步）。
+  - `visualPlan` 素材规划（第 3 步下载前交用户审，规则与数值见第 3 步「相关性分级」）：按段落节拍分组，每组 `title/claim/visual` 说明论点与画面为什么成立，`grade` 为 A/B/C，`route` 为实拍/文件证据/混合（数据/示意组写混合并注明叠层底图），`planShots/planCompositions` 为计划镜头数与不同构图备量（构图池先于秒数，备量口径见第 3 步），`planClips/planSeconds` 为计划下载支数与秒数。`approvedSubjectRatio`（可选）是素材规划审定时用户批准的该片主体影像占比下限，写了校验按批准值硬拦、不写按包下限（数值与口径见第 3、4 步）；与还原旧片的 `meta.restoreExceptions` 不混用。stage>=3 无 visualPlan 报错。
+  - shot: `{id,a,b,type,grade?,sceneTag?,asset?,credit?,source?,params?}`，type ∈ footage|photo|hook|ledger|lineChart|barChart|split|grid|freeze|mapRoute|document|title|end|effect|custom（或 `custom:<名>`）；`grade` 相关性等级与规划组同口径，C 级必填 `sceneTag` 同类标签。画面字段在 `params`：`compositionKey` 构图标识（主体影像镜与文件证据镜必填、全片不重复；自报标识，机器查标识重复、画面真同构图靠总览人查）、`bgAsset/bgFrames/pattern` 数据示意叠层底图（hook/ledger/图表/title/end/custom/effect 必填，bgAsset 须为可核素材引用、只写 bgFrames 数字不算底图，纯图形例外写 `graphicReason`）、`bgGrade` 叠层底图相关性、`layout:"archive"`+`stripRows` 低清档案版式（小窗分栏 layout 值硬拦；对比 split/网格 grid 全幅面板不在禁列）、`panelAlpha` 叠层面板透明度、`progression` 长镜推进、`longShotReason` 超单镜上限例外。有 `visualPlan` 且 `meta.stage>=4` 时逐镜 `grade` 必填并执行主体影像/纯图形/构图硬拦；无规划/未标注的旧工程不追溯（单镜上限与同构图重复仍拦，例外字段同上）。切点 a/b 参考网格随 `music.bpm` 推导、离格只警告（口径见第 4 步「剪辑与节奏」）；`params.transition` 只许当前包转场集（名单见 `docs/PACKS.md`）；`params.effect` 引用效果登记表编号（`type:effect` 必写，编号与参数口径见登记表），客串须 `params.guest=true`+`params.guestReason`（缺一硬报错，超参考限额只警告，见第 4 步）。
   - caption: `{id,clause:{line,startWord,endWord},zh,en?,big?}`——**clause 必填，禁止手写 t0/t1**（手写值与编译值偏差超容差时 validate 报错，容差见包 `validation.limits`，不回写覆盖）。zh 按标点分语块、`{关键词}` 标高亮（有明确关键词才标、可无，无高亮只警告），语块数与高亮口径见第 1 步。en 随配音语言：英文配音必填口播原句，中文配音可缺省。纯文字拍写 `textOnly:true`（停留口径见第 4 步，时码由编译/校验处理，见 timeline 实现）。
   - music: `{bpm（单片可调，默认读包）, renderer:'original-synth'（默认）|'sampler'（可选，须 samplerApproved:true）, instruments:[...], chords, thin:[[t0,t1]], silences, hits, foley:[{t,type}], soundExceptions?:[{type,reason}]}`（数值与口径见 `steps/04-定调与分镜.md`「声音设计」）；foley/events 白名单外与禁令内类型只警告，`soundExceptions` 声明例外免警告（格式非法报错）。
   - `blackFrames`/`flickerAllow`（可选）：`[{a,b,reason}]` 有意黑场/有意闪烁声明区间，`cn.py check` 逐帧纯黑与闪烁检测据此放行；格式非法 validate 硬报错。句间停顿见 `steps/02-配音.md`「停顿与时码」；`cn.py voice` 应用后写 `voice.pauseApplied`（含 baseStarts 与每处 gaps，幂等）。
@@ -25,7 +25,7 @@
 - `audio/lines.json`：配音行 `[{id,voice,speed,text,asr?}]`（英文缺省音色/语速/语言见 `steps/02-配音.md`「音色与生成」）。
 - `audio/vo/`：`<id>.wav`、`dur.json`、`words.json`（`{lineId:[[word,start,end],...]}`）、`voice-manifest.json`（自签哈希绑定，`cn.py voice` 写）。缺 manifest 先跑 `cn.py voice`（复用 wav 重跑 ASR）。
 - `assets/`：预处理后的帧序列/图片；`raw/` 原始素材不进技能。params 内素材引用与顶层 asset 同查存在。
-- `SEGMENTS.md`：逐支登记扫描图、可用/禁用段、所属规划组与相关性等级、计划用途、裁切限制与场景组，文末按规划组对账计划与实际下载。`segments.json`：精确选段清单 `{version:1,fps,size,segments:[{id,shot,source,in,dur,range?,forbidden?,crop?,out,speed?,upscaleLimit?,note?}]}`，`in/dur` 为源入点与成片时长，`range` 为批准可用窗，`crop` 为 `[宽,高,x,y]` 且宽高比与目标一致，`out` 在 `frames/` 下；`cn.py segments` 据此切帧并写报告，validate 核清单与帧数/镜头一致。
+- `SEGMENTS.md`：逐支登记扫描图、可用/禁用段、所属规划组与相关性等级、计划用途、裁切限制与场景组，文末按规划组对账计划与实际下载。`segments.json`：精确选段清单 `{version:1,fps,size,segments:[{id,shot,source,in,dur,range?,forbidden?,crop?,out,speed?,upscaleLimit?,composition?,note?}]}`，`in/dur` 为源入点与成片时长，`range` 为批准可用窗，`crop` 为 `[宽,高,x,y]` 且宽高比与目标一致，`composition` 为构图标识（与分镜 `compositionKey` 同口径，重复硬拦；同源 crop 完全相同硬拦），`out` 在 `frames/` 下；`cn.py segments` 据此切帧并写报告，validate 核清单与帧数/镜头一致。
 - `custom.js`（可选）：`export function register(registerShot)` 注册定制镜头；选题 kind 只在此注册。未注册 kind 画可见报错面板，不静默黑帧。
 - `index.html` + `main.js`：加载 film.compiled.json 与共享库，暴露 `window.DUR/render/READY/EV/TEXTS`（页面契约）。分段契约 `?t0=&t1=`。
 - `build.sh`：单步命令入口（`./build.sh <子命令> [参数]` 调用技能 tools/cn.py，无一键全流程）；交付另含 `SCRIPT.md`、`TREATMENT.md`、`FACTS.md`、`CREDITS`、`SOURCES.md`、`SEGMENTS.md`、`segments.json`。
@@ -40,7 +40,7 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
   → film.compiled.json → main.js 只读 → lib 引擎 render(t)
 ```
 
-硬报错（退出码非零）只留机器能核且真有害的：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、相关性等级完整性、C 级氛围占比上限、相关实拍占比下限（包下限或 `approvedFootageRatio` 批准值）、同素材重叠源时间段、credit/source 缺失（公有领域同来源已署名可省）、params 素材缺失、字体缺字、fit 低于下限、英文配音 en 缺失、地图/文件缺底图/bbox、check issues（阈值见第 4、5 步）。风格配额只警告不拦（单镜/静态/切点网格/示意连续/同素材处数/C 同类/客串超额/无高亮/停留不足/声音禁令与白名单外/署名偏长），警告进 validate 报告，交审报分布。封面由 `cn.py cover`/`render` 产三比例（文件名与裁切口径见第 5 步，裁切读 `meta.cover.ratios`、无则居中），规则见第 4 步「首页即封面」，走同一 validate 前置。
+硬报错（退出码非零）只留机器能核且真有害的：无 words/clause、voicePlaceholder、`--no-asr`、lib 缺失/失败、manifest 缺失/哈希不符、相关性等级完整性、C 级氛围占比上限、主体影像占比下限（包下限或 `approvedSubjectRatio` 批准值）、纯色/纯图形镜（无影像底且无 `graphicReason`）、小窗分栏 layout、同构图重复（`compositionKey`/`composition`/同源同 crop）、单镜超上限无 `longShotReason`、构图备量不足（`planCompositions` 对 `planShots`）、同素材重叠源时间段、credit/source 缺失（公有领域同来源已署名可省）、params 素材缺失、字体缺字、fit 低于下限、英文配音 en 缺失、地图/文件缺底图/bbox、check issues（阈值见第 3、4、5 步）。风格配额只警告不拦（长镜未写推进/静态/切点网格/纯图形连续/同素材处数/C 同类/客串超额/无高亮/停留不足/声音禁令与白名单外/署名偏长），警告进 validate 报告，交审报分布。封面由 `cn.py cover`/`render` 产三比例（文件名与裁切口径见第 5 步，裁切读 `meta.cover.ratios`、无则居中），规则见第 4 步「首页即封面」，走同一 validate 前置。
 
 已知未闭环（不假装）：直调底层渲染、工程 `mix.py`、`ffmpeg` 无校验钩子，须走 `cn.py`；低清响度门、中文片英文锚词检查跳过。
 
@@ -60,9 +60,9 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 - 计时：所有子命令自动追加 `<project>/out/timing-log.jsonl`（命令/argv/起止/总耗时/状态/退出码/子步骤），接口与退出码不变。
 - 渲染复用 core/render，路径以技能目录为 LIB；正式流程只走 cn.py。
 
-## 编辑器（固定启动，与 Agent 无关）
+## 编辑器（按需交付，与 Agent 无关）
 
-交付时点固定：第 1 步文案交审（文稿/配音页，用户可改文稿、粘贴导入自备文稿、选音色语速与停顿区间）、第 4 步交分镜、第 5 步低清与全清交付时，编辑器与交付物同消息发，漏发算未交付（用户明确不用时跳过）。页签按阶段解锁（见上 `meta.stage` 口径）。两条渠道等价、共用同一份工程数据与 `CHANGES.json` 格式：默认路径是本地运行，`cn.py editor <工程目录> [--port N]`（默认 8765）启动本地服务交地址，保存写回 `film.json` 并生成变更清单，任何 Agent 本地跑技能都完整支持、不依赖 Muse。仅在 Muse 环境（手机/云端，本机地址够不着）时，用可选的 `cn.py editor-pack <工程目录>` 打包、把当前工程装进「字幕新闻编辑器」空间发卡片；`editor-pack` 不进核心流程、不是本地使用的前置。禁止发 `127.0.0.1` 本机地址给手机。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走低清代理帧；改文稿（标题/角标/逐行中英文/整篇粘贴导入拆行）、配音选择（音色清单/语速/语言/普通句与段落转折停顿区间，本地版可生成一句试听）、字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
+编辑器第 1 步起可用、按需交付：用户要改文稿/选配音（文稿/配音页）、改分镜或改成片时再发，不强制随每步交付物同消息发，不拖慢主线；用户已在用编辑器时发最新版。页签按阶段解锁（见上 `meta.stage` 口径）。两条渠道等价、共用同一份工程数据与 `CHANGES.json` 格式：默认路径是本地运行，`cn.py editor <工程目录> [--port N]`（默认 8765）启动本地服务交地址，保存写回 `film.json` 并生成变更清单，任何 Agent 本地跑技能都完整支持、不依赖 Muse。仅在 Muse 环境（手机/云端，本机地址够不着）时，用可选的 `cn.py editor-pack <工程目录>` 打包、把当前工程装进「字幕新闻编辑器」空间发卡片；`editor-pack` 不进核心流程、不是本地使用的前置。禁止发 `127.0.0.1` 本机地址给手机。浏览器打开即编辑器（技能 `editor/` 静态应用，原生 JS 无构建）：预览是同一套 `lib/` canvas 引擎 + 工程 `custom.js` + 工程字体，素材走低清代理帧；改文稿（标题/角标/逐行中英文/整篇粘贴导入拆行）、配音选择（音色清单/语速/语言/普通句与段落转折停顿区间，本地版可生成一句试听）、字幕（中英文，`{}` 标高亮可多个）、主题参数、镜头 params、封面比例裁切（简版）；有 `out/mix.wav` 时声画同步播放。保存先弹变更清单确认。
 
 - 准备产物在 `<工程>/.editor/`：`proxy/` 代理帧（同目录结构同文件名，已有跳过）、`mix.mp3`（混音压缩）、`editor-data.json`（编辑器数据与保存基线）。可选的 `cn.py editor-pack`（仅 Muse 渠道）另产 `.editor/space-pack/` 空间装载包：`project.json`（stage/script/visualPlan/voiceConfig/meta/shots 带 grade 与 sceneTag/captions 带时码/theme/cover，空间装载后同样能改文稿选配音）、`proxy/` 代理帧图集、`mix.mp3`（有混音才有）、`fonts/` 工程字体、`custom.js`（有才有）、`manifest.json`（片名/镜数/时长/生成时间与文件清单）；已有文件增量跳过。纯静态托管（无保存接口）时编辑器保存改为下载 `CHANGES.json` + `film.json`，由 Agent 写回。
 - `editor-data.json`：`{version, projectName, stage, script（可为 null）, visualPlan（可为 null）, voiceConfig（可为 null，含停顿区间）, voiceDefaults, voicePauseBounds, meta, shots（grade/sceneTag 随镜）, captions（带 t0/t1，zh 不带竖线）, theme（工程 `film.json` 的整份副本，缺 theme 报错）, cover:{ratio169|ratio43|ratio34:{cropX,cropY,cropScale}}, thumbs:{shotId:代理帧相对路径}, hasAudio, timingEstimated, sourceHash}`。字幕时码优先 `film.compiled.json`，没有就按 `voice.starts` 估并标 `timingEstimated`（正式时码仍以 validate 编译为准）。
@@ -99,7 +99,10 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 | `captions[].dwellException` | 短分句停留不足的编译留痕，审计据此放行 | 只由时码编译写入，不手写 |
 | `params.hookEnExclusive:true` | custom 钩子镜声明英文行与字幕互斥 | custom 钩子镜 |
 | `params.guest:true` + `params.guestReason` | 借用客串效果并写理由（参考上限见第 4 步，超限警告） | 客串效果镜，两字段缺一报错 |
-| `film.visualPlan.approvedFootageRatio` | 素材规划审定时用户批准的该片相关实拍占比下限，校验按批准值硬拦 | 规划表预计达不到包下限且用户已批准时写 |
+| `film.visualPlan.approvedSubjectRatio` | 素材规划审定时用户批准的该片主体影像占比下限，校验按批准值硬拦 | 规划表预计达不到包下限且用户已批准时写 |
+| `params.graphicReason` | 纯图形镜例外理由，免影像底硬拦（仍不计主体影像占比） | 确须纯图形且用户已确认时写 |
+| `params.longShotReason` | 超单镜上限长镜例外理由 | 文件证据/谈判等确有信息推进的长镜写 |
+| `params.progression` | 长镜镜内推进说明（动作/叠层逐项/推镜） | 长镜写，数值口径见第 4 步 |
 | `music.soundExceptions:[{type,reason}]` | 声明有意使用的禁令内/白名单外声音，免警告 | 确有意为之时声明，格式非法报错 |
 | `music.samplerApproved:true` | 采样配乐经用户确认 | 用户确认后才写 |
 | `meta.voicePlaceholder:true` | 占位配音标记；validate/render/交付一律硬报错 | 仅占位阶段，交付前必须删 |
@@ -107,7 +110,8 @@ film.json(clause) + audio/lines.json + audio/vo/words.json(+manifest 哈希)
 | `voice.noCaptionLines` | 无字幕口播标记：一字段两种条目，字符串=整行，`{line,startWord,endWord}`=词范围 | 口播无对应字幕处显式标记 |
 | `voice.clips:{lineId:秒}` | 声明该行只用前 N 秒（样片截断，混音同样截断） | 截断样片；截断后口播词须用 noCaptionLines 标记 |
 | `params.compareSameAsset:true` | 同镜同素材多面板对比，免同段重复报错 | 确为同素材对比时 |
-| `params.srcRange:[起,止]` / `srcIn`+`srcOut` | 标明该镜用源素材哪一段，同素材复用须各段不同 | 同素材多镜复用时必填 |
+| `params.srcRange:[起,止]` / `srcIn`+`srcOut` | 标明该镜用源素材哪一段，同素材复用须各段不同且换裁切构图 | 同素材多镜复用时必填 |
+| `params.compositionKey` / segments `composition` | 构图标识，同构图全片最多 1 次，重复硬拦；segments 每段必填并与对应镜头 compositionKey 同值对账 | 主体影像镜与文件证据镜必填（新工程） |
 
 ## 用量统计
 

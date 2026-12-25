@@ -43,24 +43,25 @@ CORE_OWNERS = {
     "640×360": STEPS[4],
     "poster.jpg": STEPS[4],
     "−14 LUFS": STEPS[4],
-    "65–70%": STEPS[2],
+    "主体影像规划目标高于硬下限": STEPS[2],
     "36 格": STEPS[2],
     "24 帧": STEPS[2],
     "20 件": STEPS[2],
-    "硬下限 50%": STEPS[3],
+    "主体影像硬下限 85%": STEPS[3],
     "C 级氛围 ≤20%": STEPS[2],
     "同类氛围镜 ≤3": STEPS[2],
     "计划用量 1.5 倍": STEPS[2],
-    "计划镜头数 +30%": STEPS[2],
+    "计划支数 +30%": STEPS[2],
     "12s": STEPS[3],
-    "单镜头 ≤约 6s": STEPS[3],
+    "无镜头时长下限": STEPS[3],
     "静态短停 ≤3s": STEPS[3],
     "44px": STEPS[3],
     "语块间距 10px": STEPS[3],
     "120 BPM": STEPS[3],
     "48 字": STEPS[3],
     "客串效果全片 ≤2 镜": STEPS[3],
-    "单镜 ≤10s": STEPS[3],
+    "单镜 ≤10s 硬上限": STEPS[3],
+    "CRF 18": STEPS[4],
     "YAVG≤20": STEPS[4],
     "-45dB": STEPS[4],
 }
@@ -155,15 +156,19 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertNotIn("扩搜通用", footage)
         self.assertNotIn("对表备池", footage)
         # 相关性分级与占比口径：规划数值只在第 3 步，硬下限只在第 4 步
-        for token in ["A 证据", "B 机制与具体任务", "C 氛围", "65–70%",
+        for token in ["A 证据", "B 机制与具体任务", "C 氛围", "主体影像规划目标高于硬下限",
                       "C 级氛围 ≤20%", "同类氛围镜 ≤3",
-                      "计划用量 1.5 倍", "计划镜头数 +30%",
+                      "计划用量 1.5 倍", "计划支数 +30%",
+                      "planShots", "planCompositions", "同素材同构图全片最多 1 次",
                       "film.visualPlan.groups", "约 6–8 组"]:
             self.assertIn(token, footage)
         storyboard = STEPS[3].read_text(encoding="utf-8")
-        self.assertIn("硬下限 50%", storyboard)
-        # 规则合理性整改防回潮：硬拦只留实拍下限/C 占比/示意重复，配额降警告
-        self.assertIn("approvedFootageRatio", storyboard)
+        self.assertIn("主体影像硬下限 85%", storyboard)
+        self.assertIn("半透明面板叠全幅实拍", storyboard)
+        self.assertIn("禁止左右分栏小窗", storyboard)
+        self.assertIn("同素材同构图全片最多 1 次", storyboard)
+        # 硬拦防回潮：主体影像下限/C 占比/纯图形/小窗/同构图/单镜上限，配额降警告
+        self.assertIn("approvedSubjectRatio", storyboard)
         self.assertIn("字幕表逐条读出声查断句", storyboard)
         self.assertIn("配音抽听全部缩写与数字", storyboard)
         self.assertIn("配音抽听全部缩写与数字", STEPS[4].read_text(encoding="utf-8"))
@@ -172,7 +177,7 @@ class TestDocsPipeline(unittest.TestCase):
         self.assertNotIn("中间切相关画面", storyboard)
         contract_text = (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
         self.assertIn("soundExceptions", contract_text)
-        self.assertIn("approvedFootageRatio", contract_text)
+        self.assertIn("approvedSubjectRatio", contract_text)
         self.assertIn("A/B/C 时长与占比", storyboard)
         self.assertIn("逐镜过删除测试", storyboard)
         skill = SKILL.read_text(encoding="utf-8")
